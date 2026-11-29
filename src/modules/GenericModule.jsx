@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
-import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, isGiveawayLine, noVat } from '../lib/pricing'
+import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, isGiveawayLine, noVat, expenseNoVat, expenseVat, expensesInRange } from '../lib/pricing'
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
@@ -450,9 +450,13 @@ function ExpensesSummary({ rows }) {
   const total = rows.reduce((a, r) => a + (r.amount || 0), 0)
   const paid = rows.filter(r => r.status === 'שולם').reduce((a, r) => a + (r.amount || 0), 0)
   const pending = total - paid
+  const noVatTotal = rows.reduce((a, r) => a + expenseNoVat(r), 0)
+  const vatTotal = rows.reduce((a, r) => a + expenseVat(r), 0)
   return (
     <div className="summary-row">
-      <div className="summary-card"><span>סה"כ הוצאות</span><b>₪{total.toFixed(0)}</b></div>
+      <div className="summary-card"><span>סה"כ הוצאות (כולל מע״מ)</span><b>₪{total.toFixed(0)}</b></div>
+      <div className="summary-card"><span>סה"כ הוצאות ללא מע״מ (נספר ברווח)</span><b>₪{noVatTotal.toFixed(0)}</b></div>
+      <div className="summary-card"><span>מע״מ לקיזוז (מקטין את המע״מ לתשלום)</span><b className="pos">₪{vatTotal.toFixed(0)}</b></div>
       <div className="summary-card"><span>שולם</span><b className="pos">₪{paid.toFixed(0)}</b></div>
       <div className="summary-card"><span>ממתין לתשלום</span><b className="neg">₪{pending.toFixed(0)}</b></div>
     </div>
@@ -464,11 +468,14 @@ function OrdersSummary({ rows: allRows }) {
   const rows = allRows.filter(isCountedOrder).filter(r => String(r.order_date || r.created_at || '').slice(0, 10) >= FINANCE_START)
   // הוצאות = קליטת תעודות ספק (ללא מע״מ) מאותו תאריך
   const [receipts, setReceipts] = useState(null)
+  const [general, setGeneral] = useState(null) // הוצאות כלליות (אדמין בלבד; לעובד — ריק)
   useEffect(() => {
     supabase.from('stock_receipts').select('doc_date, created_at, stock_receipt_items(quantity, unit_cost, discount_percent)')
       .then(({ data }) => setReceipts(data || []))
+    supabase.from('expenses').select('amount, includes_vat, expense_date, created_at')
+      .then(({ data }) => setGeneral(data || []))
   }, [])
-  const expenses = receipts ? receiptsTotalNoVat(receipts, FINANCE_START) : null
+  const expenses = receipts && general ? receiptsTotalNoVat(receipts, FINANCE_START) + expensesInRange(general, FINANCE_START).reduce((a, e) => a + expenseNoVat(e), 0) : null
   // הכנסות ללא מע״מ: מכירות (אחרי קופונים) + מה שהלקוחות שילמו על משלוח
   const totalQuantity = rows.reduce((a, r) => a + (r.quantity || 0), 0)
   // רווח ללא מע״מ רק על שורות עם עלות ידועה (מקושרות למוצר שהוזנה לו עלות)
@@ -485,7 +492,7 @@ function OrdersSummary({ rows: allRows }) {
       <div className="summary-card"><span>סה"כ הזמנות (מ-{formatDate(FINANCE_START)})</span><b>{rows.length}</b></div>
       <div className="summary-card"><span>סה"כ יחידות</span><b>{totalQuantity}</b></div>
       <div className="summary-card"><span>סה"כ הכנסות ללא מע״מ (אחרי קופונים, כולל משלוח ששולם)</span><b className="pos">₪{totalRevenue.toFixed(0)}</b></div>
-      <div className="summary-card"><span>הוצאות (קליטת תעודות, ללא מע״מ)</span><b className="neg">{expenses === null ? '...' : `₪${expenses.toFixed(0)}`}</b></div>
+      <div className="summary-card"><span>הוצאות ללא מע״מ (קליטת תעודות + הוצאות כלליות)</span><b className="neg">{expenses === null ? '...' : `₪${expenses.toFixed(0)}`}</b></div>
       <div className="summary-card"><span>הכנסות פחות הוצאות</span><b className={balance === null || balance >= 0 ? 'pos' : 'neg'}>{balance === null ? '...' : <>₪{balance.toFixed(0)} <small>ללא מע״מ</small></>}</b></div>
       {totalDiscount > 0 && <div className="summary-card"><span>הנחות קופונים</span><b className="neg">−₪{totalDiscount.toFixed(0)}</b></div>}
       <div className="summary-card">

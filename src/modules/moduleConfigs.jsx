@@ -4,7 +4,7 @@ import ReadyButton from '../components/ReadyButton'
 // כדי להוסיף מודול חדש בעתיד — רק מוסיפים בלוק כאן, אין צורך בקוד UI נוסף.
 
 import { formatDate, formatDateTime, ORDER_STATUS_LABELS } from '../lib/format'
-import { calcOrder, SHIPPING_COMPANIES, noVat, getShippingCost } from '../lib/pricing'
+import { calcOrder, SHIPPING_COMPANIES, noVat, getShippingCost, expenseNoVat, expenseVat } from '../lib/pricing'
 import { supabase } from '../supabaseClient'
 import { loadSimpleStock } from '../components/SimpleStock'
 
@@ -507,7 +507,8 @@ export const MODULES = {
     fields: [
       { key: 'title', label: 'מה זה', type: 'text', required: true },
       { key: 'category', label: 'קטגוריה', type: 'select', options: ['תפעול', 'שיווק', 'משלוחים', 'ציוד', 'אחר'], default: 'תפעול' },
-      { key: 'amount', label: 'סכום (₪)', type: 'number', required: true },
+      { key: 'amount', label: 'סכום (₪, כפי ששולם — כולל מע״מ)', type: 'number', required: true },
+      { key: 'includes_vat', label: 'יש חשבונית מס עם מע״מ (המע״מ מקוזז מהמע״מ לתשלום)', type: 'checkbox', default: true },
       { key: 'supplier_id', label: 'ספק', type: 'relation', relation: { table: 'suppliers', labelField: 'name' } },
       { key: 'paid_by', label: 'מי שילם', type: 'relation', relation: { table: 'team_members', labelField: 'full_name' } },
       { key: 'expense_date', label: 'תאריך', type: 'date' },
@@ -528,7 +529,9 @@ export const MODULES = {
       { key: 'supplier', label: 'ספק', render: row => row.suppliers?.name || '—' },
       { key: 'paid_by', label: 'מי שילם', render: row => row.team_members?.full_name || '—' },
       { key: 'invoice_on', label: 'חשבונית על שם', render: row => row.invoice_on || '—' },
-      { key: 'amount', label: 'סכום', render: row => `₪${row.amount}` },
+      { key: 'amount', label: 'סכום (כולל מע״מ)', render: row => `₪${row.amount}` },
+      { key: 'amount_no_vat', label: 'ללא מע״מ', sortValue: row => expenseNoVat(row), render: row => `₪${expenseNoVat(row)}` },
+      { key: 'vat', label: 'מע״מ לקיזוז', sortValue: row => expenseVat(row), render: row => row.includes_vat === false ? <span className="cmp-sub">אין</span> : `₪${expenseVat(row)}` },
       { key: 'reported_to_accountant', label: 'דווח לרו"ח', render: row => row.reported_to_accountant ? '✓ דווח' : '—' },
       { key: 'receipt_path', label: 'קובץ', render: row => row.receipt_path ? '📎' : '—' },
     ],

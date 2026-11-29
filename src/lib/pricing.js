@@ -124,6 +124,15 @@ export function calcOrder(order, replaced, opts = {}) {
   }
 }
 
+// הוצאה כללית (טבלת expenses): amount כולל מע״מ. includes_vat=false → אין מע״מ לקיזוז, כל הסכום הוא ההוצאה
+export const expenseVat = e => e.includes_vat === false ? 0 : r2((Number(e.amount) || 0) - (Number(e.amount) || 0) / (1 + VAT_RATE))
+export const expenseNoVat = e => r2((Number(e.amount) || 0) - expenseVat(e))
+// הוצאות כלליות מתאריך (כולל) עד תאריך (לא כולל), לפי expense_date (או created_at)
+export const expensesInRange = (expenses, from = '', to = '') => (expenses || []).filter(e => {
+  const d = String(e.expense_date || e.created_at || '').slice(0, 10)
+  return (!from || d >= from) && (!to || d < to)
+})
+
 // אותו סכום ללא מע״מ
 export const receiptsTotalNoVat = (receipts, from = '') => noVat(receiptsTotalWithVat(receipts, from))
 
