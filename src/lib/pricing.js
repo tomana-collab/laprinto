@@ -1,20 +1,25 @@
-// נוסחת רווחיות למוצר. חייבת להישאר זהה לעמודות המחושבות ב-DB
-// (supabase/migrations/2026-11-05-supplier-link-discount.sql) — כאן היא משמשת
+// נוסחת רווחיות. כל הרווחים במערכת ללא מע״מ:
+//   מחיר מכירה ללא מע״מ − מחיר קנייה ללא מע״מ (אחרי הנחת ספק) − הוצאות נלוות − עמלת סליקה (ללא מע״מ)
+//   + מה שהלקוח שילם על משלוח ללא מע״מ − עלות המשלוח שלנו ללא מע״מ (לפי חברת השליחויות, או ממוצע אם לא נבחרה)
+// הנוסחה למוצר חייבת להישאר זהה לעמודות המחושבות ב-DB (supabase/migrations/2026-11-29-profit-without-vat.sql) — כאן היא משמשת
 // לתצוגה חיה בטופס העריכה לפני השמירה.
 
 export const VAT_RATE = 0.18        // מע"מ
-export const CLEARING_RATE = 0.0075 // עמלת סליקה: 0.75% מהמחיר שנסלק, ועליה מע"מ
+export const CLEARING_RATE = 0.0075 // עמלת סליקה: 0.75% מהמחיר שנסלק (המע״מ על העמלה מקוזז, ולכן לא נספר)
 
 const r2 = n => Math.round(n * 100) / 100
+// סכום כולל מע״מ → ללא מע״מ
+export const noVat = n => r2((Number(n) || 0) / (1 + VAT_RATE))
 
-// עלות משלוח להזמנה (₪) מההגדרות (טבלת app_settings, מפתח shipping_cost). נטענת פעם אחת אחרי ההתחברות (SettingsLoader)
-let SHIPPING_COST = 0
-export const setShippingCost = n => { SHIPPING_COST = Number(n) || 0 }
+// עלות משלוח ממוצעת להזמנה שנשלחת ולא נבחרה לה חברת שליחויות (₪ לפני מע״מ). app_settings, מפתח shipping_cost.
+// נטענת פעם אחת אחרי ההתחברות (SettingsLoader)
+let SHIPPING_COST = 38
+export const setShippingCost = n => { if (n !== undefined && n !== null) SHIPPING_COST = Number(n) || 0 }
 export const getShippingCost = () => SHIPPING_COST
 // הזמנה מהאתר שנשלחת ללקוח (כל שיטת משלוח חוץ מאיסוף עצמי, כולל משלוח חינם) — עולה לי משלוח
-export const orderShips = order => !!order.wc_order_id && !/איסוף/.test(order.shipping_method || '')
+export const orderShips = order => !!(order.wc_order_id || order.merged_into_wc_order_id) && !/איסוף/.test(order.shipping_method || '')
 
-// חברות משלוח (orders.shipping_company) ועלות למשלוח מההגדרות (app_settings: ship_cost_<key>)
+// חברות משלוח (orders.shipping_company) ועלות למשלוח לפני מע״מ מההגדרות (app_settings: ship_cost_<key>)
 export const SHIPPING_COMPANIES = [
   { key: 'freddy', label: 'פרדי' },
   { key: 'hovalot', label: 'הובלות' },
@@ -24,12 +29,17 @@ const COMPANY_COST = { freddy: 50, hovalot: 45, us: 0 }
 export const setCompanyCost = (key, n) => { if (n !== undefined && n !== null) COMPANY_COST[key] = Number(n) || 0 }
 export const getCompanyCost = key => SHIPPING_COMPANIES.find(c => c.key === key)?.free ? 0 : (COMPANY_COST[key] ?? 0)
 const companyKey = label => SHIPPING_COMPANIES.find(c => c.label === label)?.key
-// עלות המשלוח שלי להזמנה: רק אם סומנה חברת שליחויות בהזמנה (פרדי / הובלות / אנחנו, המחירים בהגדרות).
-// בלי חברה (או איסוף עצמי) — לא מחשבים עלות משלוח
-export const orderShipCost = order => {
+// עלות המשלוח שלנו להזמנה, לפני מע״מ:
+//   נבחרה חברת שליחויות (פרדי / הובלות / אנחנו) → המחיר שלה בהגדרות
+//   לא נבחרה, וההזמנה נשלחת → ממוצע (estimated: true), עד שבוחרים חברה
+//   איסוף עצמי / הזמנה ידנית בלי חברה → 0
+export function orderShipInfo(order) {
   const k = companyKey(order.shipping_company)
-  return k ? getCompanyCost(k) : 0
+  if (k) return { cost: getCompanyCost(k), estimated: false }
+  if (orderShips(order)) return { cost: SHIPPING_COST, estimated: true }
+  return { cost: 0, estimated: false }
 }
+export const orderShipCost = order => orderShipInfo(order).cost
 
 export function calcProduct({ cost, supplier_discount_percent, extra_expenses, price }) {
   const c = Number(cost) || 0
@@ -37,17 +47,18 @@ export function calcProduct({ cost, supplier_discount_percent, extra_expenses, p
   const extra = Number(extra_expenses) || 0
   const p = Number(price) || 0
 
-  const costAfterDiscount = r2(c * (1 - d / 100))
-  const costWithVat = r2(c * (1 - d / 100) * (1 + VAT_RATE))
-  const clearingFee = r2(p * CLEARING_RATE * (1 + VAT_RATE))
-  const profit = r2(p - c * (1 - d / 100) * (1 + VAT_RATE) - p * CLEARING_RATE * (1 + VAT_RATE) - extra)
-  const margin = p > 0 ? Math.round((profit / p) * 1000) / 10 : 0
+  const priceNoVat = r2(p / (1 + VAT_RATE))
+  const costAfterDiscount = r2(c * (1 - d / 100))            // מחיר קנייה ללא מע״מ
+  const costWithVat = r2(c * (1 - d / 100) * (1 + VAT_RATE)) // לתצוגה בלבד
+  const clearingFee = r2(p * CLEARING_RATE)                  // ללא מע״מ
+  const profit = r2(p / (1 + VAT_RATE) - c * (1 - d / 100) - p * CLEARING_RATE - extra)
+  const margin = priceNoVat > 0 ? Math.round((profit / priceNoVat) * 1000) / 10 : 0
 
-  return { costAfterDiscount, costWithVat, clearingFee, extra, profit, margin }
+  return { priceNoVat, costAfterDiscount, costWithVat, clearingFee, extra, profit, margin }
 }
 
-// עלות שורת פריט אחת (עלות כולל מע"מ + הוצאות נלוות, כפול כמות), או null אם חסרה עלות.
-// העלות ליחידה = מחיר הקנייה שנשמר בשורה ביום המכירה (cost_at_sale, כולל מע"מ אחרי הנחת ספק).
+// עלות שורת פריט אחת ללא מע״מ (מחיר קנייה ללא מע״מ + הוצאות נלוות, כפול כמות), או null אם חסרה עלות.
+// העלות ליחידה = מחיר הקנייה שנשמר בשורה ביום המכירה (cost_at_sale, נשמר כולל מע"מ אחרי הנחת ספק — מורידים ממנו מע״מ).
 // אם לא נשמר (למוצר לא הייתה עלות אז) — העלות הנוכחית של המוצר (cost_with_vat).
 // שורה שסומנה "לא לספק" (למשל מוצר שהוחלף) לא יוצאת מהמלאי, ולכן אין לה עלות.
 export function lineCost(line) {
@@ -57,7 +68,7 @@ export function lineCost(line) {
   const p = line.products
   const unit = unitCostAtSale(line)
   if (!p || !(unit > 0)) return null
-  return r2((unit + (Number(p.extra_expenses) || 0)) * (Number(line.quantity) || 0))
+  return r2((unit / (1 + VAT_RATE) + (Number(p.extra_expenses) || 0)) * (Number(line.quantity) || 0))
 }
 // מחיר קנייה ליחידה (כולל מע"מ) נכון ליום המכירה, או העלות הנוכחית אם לא נשמר
 export function unitCostAtSale(line) {
@@ -65,10 +76,11 @@ export function unitCostAtSale(line) {
 }
 
 // רווחיות להזמנה שלמה (order.lines = כל שורות הפריט; בלי lines — שורה בודדת).
-//   מכירה לפני הנחה  = מכירה בפועל + הנחת קופון
-//   מכירה בפועל      = סכום השורות כפי ששולם (כבר אחרי קופון), בלי משלוח
-//   סכום ששולם       = מכירה בפועל + דמי המשלוח שהלקוח שילם (= סה"כ ההזמנה באתר)
-//   רווח כולל מע"מ         = סכום ששולם - עלות (כולל מע"מ והוצאות נלוות) - עמלת סליקה על הסכום ששולם - עלות משלוח (מההגדרות)
+//   מכירה לפני הנחה  = מכירה בפועל + הנחת קופון (כולל מע״מ, כמו באתר)
+//   מכירה בפועל      = סכום השורות כפי ששולם (כבר אחרי קופון), בלי משלוח (כולל מע״מ)
+//   סכום ששולם       = מכירה בפועל + דמי המשלוח שהלקוח שילם (= סה"כ ההזמנה באתר, כולל מע״מ)
+//   רווח (ללא מע״מ)  = מכירה ללא מע״מ − עלות ללא מע״מ (והוצאות נלוות) + משלוח ששילם הלקוח ללא מע״מ
+//                      − עלות המשלוח שלנו ללא מע״מ (חברה, או ממוצע) − עמלת סליקה ללא מע״מ
 // cost/profit = null אם לפחות מוצר אחד לא מקושר או שלא הוזנה לו עלות (כדי לא להציג רווח מטעה).
 // שורה שהוחלפה במוצר אחר (מסומנת "לא לספק" ויש שורה עם replaces_line_id אליה): המכירה וההנחה עברו לשורה המחליפה
 export function replacedLineIds(lines) {
@@ -95,16 +107,25 @@ export function calcOrder(order, replaced, opts = {}) {
   const discount = r2(sold.reduce((a, l) => a + (Number(l.discount_amount) || 0), 0))
   const shipping = r2(Number(order.shipping_total) || 0)
   const paid = r2(sale + shipping)
-  const fee = r2(paid * CLEARING_RATE * (1 + VAT_RATE))
-  const shipCost = orderShipCost(order)
+  const saleNoVat = noVat(sale)
+  const shippingNoVat = noVat(shipping)
+  const fee = r2(paid * CLEARING_RATE) // ללא מע״מ
+  const ship = orderShipInfo(order)
+  const shipCost = ship.cost
+  const shipEstimated = ship.estimated && shipCost > 0
   const costs = lines.map(lineCost)
   const missing = lines.filter((_, i) => costs[i] === null).map(l => l.products?.name || l.product_name || '?')
   const cost = missing.length ? null : r2(costs.reduce((a, c) => a + c, 0))
   return {
-    sale, discount, before: r2(sale + discount), shipping, paid, fee, shipCost, cost, missing, giveCost, promoOnly,
-    profit: cost === null ? null : r2(paid - cost - fee - shipCost),
+    sale, discount, before: r2(sale + discount), shipping, paid, saleNoVat, shippingNoVat, paidNoVat: r2(saleNoVat + shippingNoVat),
+    fee, shipCost, shipEstimated, cost, missing, giveCost, promoOnly,
+    // cost / giveCost ללא מע״מ. רווח המוצרים בלבד (בלי משלוח ועמלה): saleNoVat − cost
+    profit: cost === null ? null : r2(saleNoVat + shippingNoVat - cost - fee - shipCost),
   }
 }
+
+// אותו סכום ללא מע״מ
+export const receiptsTotalNoVat = (receipts, from = '') => noVat(receiptsTotalWithVat(receipts, from))
 
 // הוצאות לפי קליטת תעודות ספק: כמות × עלות ליחידה אחרי הנחת ספק, כולל מע"מ (כמו בסה"כ שבמסך התעודות).
 // receipts = stock_receipts עם stock_receipt_items(quantity, unit_cost, discount_percent); from = 'YYYY-MM-DD' (כולל)

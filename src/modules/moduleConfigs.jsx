@@ -4,7 +4,7 @@ import ReadyButton from '../components/ReadyButton'
 // כדי להוסיף מודול חדש בעתיד — רק מוסיפים בלוק כאן, אין צורך בקוד UI נוסף.
 
 import { formatDate, formatDateTime, ORDER_STATUS_LABELS } from '../lib/format'
-import { calcOrder, SHIPPING_COMPANIES } from '../lib/pricing'
+import { calcOrder, SHIPPING_COMPANIES, noVat, getShippingCost } from '../lib/pricing'
 import { supabase } from '../supabaseClient'
 import { loadSimpleStock } from '../components/SimpleStock'
 
@@ -235,15 +235,15 @@ export const MODULES = {
           : `₪${row.price}`
       ) },
       { key: 'cost_with_vat', label: 'עלות כולל מע"מ', render: row => Number(row.cost) > 0 ? `₪${row.cost_with_vat}` : '—' },
-      { key: 'clearing_fee', label: 'עמלת סליקה', render: row => Number(row.cost) > 0 ? `₪${row.clearing_fee}` : '—' },
+      { key: 'clearing_fee', label: 'עמלת סליקה (ללא מע״מ)', render: row => Number(row.cost) > 0 ? `₪${row.clearing_fee}` : '—' },
       // רווח בסוף: שורת התוצאה
-      // רווח נטו ליחידה: מחיר באתר פחות עלות קנייה כולל מע"מ (אחרי הנחת ספק), הוצאות נלוות ועמלת סליקה. בלי משלוח.
+      // רווח נטו ליחידה ללא מע״מ: מחיר באתר ללא מע״מ פחות מחיר קנייה ללא מע״מ (אחרי הנחת ספק), הוצאות נלוות ועמלת סליקה. בלי משלוח.
       // מחושב ב-DB (profit). מוצר בלי עלות: "—" (אחרת היה נראה כאילו כל המחיר רווח)
-      { key: 'profit', label: 'רווח נטו (בלי משלוח)', sortValue: row => Number(row.cost) > 0 ? Number(row.profit) : -Infinity,
+      { key: 'profit', label: 'רווח נטו ללא מע״מ (בלי משלוח)', sortValue: row => Number(row.cost) > 0 ? Number(row.profit) : -Infinity,
         render: row => Number(row.cost) > 0
-          ? <span className={row.profit >= 0 ? 'pos' : 'neg'} title={`מחיר באתר ₪${row.price} − עלות כולל מע״מ ₪${row.cost_with_vat}${Number(row.extra_expenses) ? ` − הוצאות נלוות ₪${row.extra_expenses}` : ''} − עמלת סליקה ₪${row.clearing_fee}`}><b>₪{row.profit}</b></span>
+          ? <span className={row.profit >= 0 ? 'pos' : 'neg'} title={`מחיר באתר ללא מע״מ ₪${noVat(row.price)} − מחיר קנייה ללא מע״מ ₪${row.cost_after_discount ?? row.cost}${Number(row.extra_expenses) ? ` − הוצאות נלוות ₪${row.extra_expenses}` : ''} − עמלת סליקה ₪${row.clearing_fee} (ללא מע״מ)`}><b>₪{row.profit}</b> <small className="cmp-sub">ללא מע״מ</small></span>
           : <span className="cmp-sub" title="לא הוזנה עלות למוצר">אין עלות</span> },
-      { key: 'margin_percent', label: 'מרווח', sortValue: row => Number(row.cost) > 0 ? Number(row.margin_percent) : -Infinity, render: row => Number(row.cost) > 0 ? `${row.margin_percent}%` : '—' },
+      { key: 'margin_percent', label: 'מרווח (מהמחיר ללא מע״מ)', sortValue: row => Number(row.cost) > 0 ? Number(row.margin_percent) : -Infinity, render: row => Number(row.cost) > 0 ? `${row.margin_percent}%` : '—' },
     ],
   },
 
@@ -428,7 +428,7 @@ export const MODULES = {
                 if (error) ui?.setError?.(error.message)
                 ui?.reload?.()
               }}>
-              <option value="">— לא נבחר</option>
+              <option value="">{`— לא נבחר (ממוצע ₪${getShippingCost()})`}</option>
               {SHIPPING_COMPANIES.map(c => <option key={c.key} value={c.label}>{c.label}</option>)}
             </select>
           )}
@@ -477,19 +477,19 @@ export const MODULES = {
       { key: 'handling_status', label: 'סטטוס טיפול', render: row => row.handling_status || '—' },
       // הערות פנימיות: ברשימה רק יש / אין. את ההערה עצמה רואים בתוך ההזמנה
       { key: 'notes', label: 'הערות פנימיות', sortValue: row => row.notes?.trim() ? 1 : 0, render: row => row.notes?.trim() ? '📝 יש' : '—' },
-      // רווח כולל מע"מ בסוף: מכירה (אחרי קופון) - עלות - עמלה
+      // רווח ללא מע״מ בסוף: מכירה + משלוח ששולם − עלות − עלות משלוח − עמלה, הכל ללא מע״מ
       {
         key: 'profit',
-        label: 'רווח כולל מע"מ',
-        // ברשימה רק רווח כולל מע"מ (בלי עמודות מכירה ועלות, כדי שלא תהיה גלילה לצד). הפירוט במעבר עכבר ובתוך ההזמנה
+        label: 'רווח (ללא מע״מ)',
+        // ברשימה רק רווח ללא מע״מ (בלי עמודות מכירה ועלות, כדי שלא תהיה גלילה לצד). הפירוט במעבר עכבר ובתוך ההזמנה
         sortValue: row => calcOrder(row).profit ?? -Infinity,
         render: row => {
-          const { profit, sale, cost, missing, giveCost, promoOnly } = calcOrder(row)
+          const { profit, saleNoVat, shippingNoVat, shipCost, shipEstimated, fee, cost, missing, giveCost, promoOnly } = calcOrder(row)
           // הזמנת קד"מ: לא חלק מהרווח. העלות שלה נספרת ב"פחת וקד״מ" בדשבורד
           if (promoOnly) return <span className="sup-stock" title={`קד״מ: לא נספר ברווח. עלות ₪${giveCost} נספרת בפחת וקד״מ`}>🎁 קד״מ</span>
           return profit === null
             ? <span title={`חסרה עלות: ${missing.join(', ')}`}>—</span>
-            : <span className={profit >= 0 ? 'pos' : 'neg'} title={`מכירה ₪${sale} · עלות כולל מע"מ ₪${cost}${giveCost ? ` · מתנה / קד״מ ₪${giveCost} (נספר בפחת וקד״מ, לא כאן)` : ''}`}>₪{profit}</span>
+            : <span className={profit >= 0 ? 'pos' : 'neg'} title={`הכל ללא מע״מ: מכירה ₪${saleNoVat} − עלות ₪${cost}${shippingNoVat ? ` + משלוח ששולם ₪${shippingNoVat}` : ''} − עלות משלוח ₪${shipCost}${shipEstimated ? ` (ממוצע, לא נבחרה חברת שליחויות)` : ''} − עמלת סליקה ₪${fee}${giveCost ? ` · מתנה / קד״מ ₪${giveCost} (נספר בפחת וקד״מ, לא כאן)` : ''}`}>₪{profit}{shipEstimated ? '*' : ''}</span>
         },
       },
     ],

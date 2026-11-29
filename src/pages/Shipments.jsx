@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { groupOrders } from '../lib/orders'
-import { SHIPPING_COMPANIES, getCompanyCost } from '../lib/pricing'
+import { SHIPPING_COMPANIES, getCompanyCost, getShippingCost, orderShipCost, noVat } from '../lib/pricing'
 import { formatDate, isCountedOrder, FINANCE_START } from '../lib/format'
 import { useNav } from '../contexts/NavContext'
 import { useSort, sortRows, SortTh } from '../lib/sort'
@@ -51,10 +51,11 @@ export default function Shipments() {
 
   const inMonth = o => !month || String(o.order_date || '').slice(0, 7) === month
   const list = orders.filter(inMonth)
-  const costOf = o => { const c = SHIPPING_COMPANIES.find(x => x.label === o.shipping_company); return c ? getCompanyCost(c.key) : 0 }
+  // עלות המשלוח שלנו ללא מע״מ: לפי החברה, או ממוצע אם לא נבחרה (כמו בחישוב הרווח)
+  const costOf = o => isPickup(o) && !o.shipping_company ? 0 : orderShipCost(o)
   const GROUPS = [
-    ...SHIPPING_COMPANIES.map(c => ({ key: c.key, label: c.label, note: c.free ? 'ללא עלות' : `${ils(getCompanyCost(c.key))} למשלוח` })),
-    { key: 'none', label: 'לא נבחרה חברה', note: 'לא נספר בעלות' },
+    ...SHIPPING_COMPANIES.map(c => ({ key: c.key, label: c.label, note: c.free ? 'ללא עלות' : `${ils(getCompanyCost(c.key))} למשלוח ללא מע״מ` })),
+    { key: 'none', label: 'לא נבחרה חברה', note: `ממוצע ${ils(getShippingCost())} למשלוח ללא מע״מ` },
     { key: 'pickup', label: 'איסוף עצמי', note: 'ללא משלוח' },
   ]
   const stats = Object.fromEntries(GROUPS.map(g => {
@@ -82,7 +83,7 @@ export default function Shipments() {
             {month && <button type="button" className="link-btn" onClick={() => setMonth('')}>כל החודשים</button>}
           </span>
           <ExportButtons name="mishlochim" title="משלוחים" getData={() => ({
-            headers: ['תאריך', 'מס׳ הזמנה', 'לקוח', 'עיר', 'שיטת משלוח', 'חברת שליחויות', 'סטטוס טיפול', 'הלקוח שילם על משלוח', 'עלות המשלוח'],
+            headers: ['תאריך', 'מס׳ הזמנה', 'לקוח', 'עיר', 'שיטת משלוח', 'חברת שליחויות', 'סטטוס טיפול', 'הלקוח שילם על משלוח', 'עלות המשלוח ללא מע״מ'],
             rows: sorted.map(o => [formatDate(String(o.order_date || '').slice(0, 10)), o.order_number || '', o.customer_name || '', isPickup(o) ? '' : cityOf(o),
               o.shipping_method || '', groupLabel(o), o.handling_status || '', Number(o.shipping_total) || 0, costOf(o)]),
           })} />
@@ -100,8 +101,8 @@ export default function Shipments() {
         ))}
       </div>
       <div className="cmp-sub" style={{ margin: '-6px 0 12px' }}>
-        סה״כ {list.length} הזמנות · עלות משלוחים: <b className="neg">{ils(totalCost)}</b> · הלקוחות שילמו על משלוח: <b className="pos">{ils(totalPaid)}</b>
-        {' · '}הפרש: <b className={totalPaid - totalCost >= 0 ? 'pos' : 'neg'}>{ils(totalPaid - totalCost)}</b>
+        סה״כ {list.length} הזמנות · עלות משלוחים ללא מע״מ: <b className="neg">{ils(totalCost)}</b> · הלקוחות שילמו על משלוח: <b className="pos">{ils(totalPaid)}</b> (ללא מע״מ {ils(noVat(totalPaid))})
+        {' · '}הפרש: <b className={noVat(totalPaid) - totalCost >= 0 ? 'pos' : 'neg'}>{ils(noVat(totalPaid) - totalCost)} ללא מע״מ</b>
         <br />המחירים לכל חברה נקבעים בהגדרות. כדי לשייך הזמנה לחברה: בחר אותה בעמודת המשלוח במסך ההזמנות.
       </div>
 
@@ -123,7 +124,7 @@ export default function Shipments() {
             <SortTh k="company" sort={sort} onSort={onSort}>חברת שליחויות</SortTh>
             <SortTh k="status" sort={sort} onSort={onSort}>סטטוס טיפול</SortTh>
             <SortTh k="paid" sort={sort} onSort={onSort}>הלקוח שילם על משלוח</SortTh>
-            <SortTh k="cost" sort={sort} onSort={onSort}>עלות המשלוח</SortTh>
+            <SortTh k="cost" sort={sort} onSort={onSort}>עלות המשלוח (ללא מע״מ)</SortTh>
           </tr></thead>
           <tbody>
             {sorted.length > 0 && (

@@ -140,16 +140,20 @@ export default function Settings() {
         <div className="settings-section">
           <h3>עלות משלוח</h3>
           <div className="settings-readonly">
-            כמה עולה לך משלוח של הזמנה אחת (₪), לפי חברת השליחויות שנבחרה בהזמנה. הסכום יורד מהרווח של ההזמנה.
-            "אנחנו" = ללא עלות. הזמנה שלא נבחרה לה חברה, או איסוף עצמי: לא יורד כלום.
+            כמה עולה לך משלוח של הזמנה אחת (₪ <b>לפני מע״מ</b>), לפי חברת השליחויות שנבחרה בהזמנה. הסכום יורד מהרווח של ההזמנה (הרווח מחושב ללא מע״מ).
+            "אנחנו" = ללא עלות. הזמנה שנשלחת ולא נבחרה לה חברה: יורד הממוצע, עד שבוחרים חברה. איסוף עצמי: לא יורד כלום.
           </div>
           <form onSubmit={saveShipCost}>
             {SHIPPING_COMPANIES.filter(c => !c.free).map(c => (
               <div className="field" key={c.key}>
-                <label>{c.label} (₪ למשלוח)</label>
+                <label>{c.label} (₪ למשלוח, לפני מע״מ)</label>
                 <input type="number" min="0" step="0.01" value={companyCosts[c.key]} onChange={e => setCompanyCosts(x => ({ ...x, [c.key]: e.target.value }))} />
               </div>
             ))}
+            <div className="field">
+              <label>ממוצע להזמנה שלא נבחרה לה חברה (₪ למשלוח, לפני מע״מ)</label>
+              <input type="number" min="0" step="0.01" value={shipCost} onChange={e => setShipCostInput(e.target.value)} />
+            </div>
             <div className="settings-readonly">אנחנו: ללא עלות (קבוע)</div>
             <button className="btn btn-primary" type="submit">שמירה</button>
             {shipMsg && <div className={`settings-msg ${shipMsg.type}`}>{shipMsg.text}</div>}

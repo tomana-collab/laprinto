@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
-import { calcProduct, calcOrder, receiptsTotalWithVat, replacedLineIds, orderShips, isGiveawayLine } from '../lib/pricing'
+import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, isGiveawayLine, noVat } from '../lib/pricing'
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
@@ -434,14 +434,14 @@ export default function GenericModule({ config, focusId = null }) {
 }
 
 function ProductsSummary({ rows }) {
-  const totalCost = rows.reduce((a, r) => a + (r.cost || 0) + (r.extra_expenses || 0), 0)
-  const totalRevenue = rows.reduce((a, r) => a + (r.price || 0), 0)
+  const totalCost = rows.reduce((a, r) => a + (r.cost_after_discount ?? r.cost ?? 0) + (r.extra_expenses || 0), 0)
+  const totalRevenue = rows.reduce((a, r) => a + noVat(r.price), 0)
   const totalProfit = rows.reduce((a, r) => a + (r.profit || 0), 0)
   return (
     <div className="summary-row">
-      <div className="summary-card"><span>סה"כ עלויות ליחידה</span><b>₪{totalCost.toFixed(0)}</b></div>
-      <div className="summary-card"><span>סה"כ מחירי מכירה</span><b>₪{totalRevenue.toFixed(0)}</b></div>
-      <div className="summary-card"><span>סה"כ רווח פוטנציאלי</span><b className={totalProfit >= 0 ? 'pos' : 'neg'}>₪{totalProfit.toFixed(0)}</b></div>
+      <div className="summary-card"><span>סה"כ עלויות ליחידה (ללא מע״מ)</span><b>₪{totalCost.toFixed(0)}</b></div>
+      <div className="summary-card"><span>סה"כ מחירי מכירה (ללא מע״מ)</span><b>₪{totalRevenue.toFixed(0)}</b></div>
+      <div className="summary-card"><span>סה"כ רווח פוטנציאלי</span><b className={totalProfit >= 0 ? 'pos' : 'neg'}>₪{totalProfit.toFixed(0)} <small>ללא מע״מ</small></b></div>
     </div>
   )
 }
@@ -462,17 +462,19 @@ function ExpensesSummary({ rows }) {
 function OrdersSummary({ rows: allRows }) {
   // ביטולים/החזרים/ממתינות לתשלום לא נספרים כמכירה; הסיכום נספר מ-FINANCE_START ואילך
   const rows = allRows.filter(isCountedOrder).filter(r => String(r.order_date || r.created_at || '').slice(0, 10) >= FINANCE_START)
-  // הוצאות = קליטת תעודות ספק (כולל מע"מ) מאותו תאריך
+  // הוצאות = קליטת תעודות ספק (ללא מע״מ) מאותו תאריך
   const [receipts, setReceipts] = useState(null)
   useEffect(() => {
     supabase.from('stock_receipts').select('doc_date, created_at, stock_receipt_items(quantity, unit_cost, discount_percent)')
       .then(({ data }) => setReceipts(data || []))
   }, [])
-  const expenses = receipts ? receiptsTotalWithVat(receipts, FINANCE_START) : null
-  const totalRevenue = rows.reduce((a, r) => a + (r.total_amount || 0), 0)
+  const expenses = receipts ? receiptsTotalNoVat(receipts, FINANCE_START) : null
+  // הכנסות ללא מע״מ: מכירות (אחרי קופונים) + מה שהלקוחות שילמו על משלוח
   const totalQuantity = rows.reduce((a, r) => a + (r.quantity || 0), 0)
-  // רווח כולל מע"מ רק על שורות עם עלות ידועה (מקושרות למוצר שהוזנה לו עלות)
+  // רווח ללא מע״מ רק על שורות עם עלות ידועה (מקושרות למוצר שהוזנה לו עלות)
   const lines = rows.map(calcOrder)
+  const totalRevenue = lines.reduce((a, l) => a + l.paidNoVat, 0)
+  const estimatedShip = lines.filter(l => l.shipEstimated).length
   const known = lines.filter(l => l.profit !== null)
   const totalProfit = known.reduce((a, l) => a + l.profit, 0)
   const unknownCount = lines.length - known.length
@@ -482,13 +484,13 @@ function OrdersSummary({ rows: allRows }) {
     <div className="summary-row">
       <div className="summary-card"><span>סה"כ הזמנות (מ-{formatDate(FINANCE_START)})</span><b>{rows.length}</b></div>
       <div className="summary-card"><span>סה"כ יחידות</span><b>{totalQuantity}</b></div>
-      <div className="summary-card"><span>סה"כ הכנסות (אחרי קופונים)</span><b className="pos">₪{totalRevenue.toFixed(0)}</b></div>
-      <div className="summary-card"><span>הוצאות (קליטת תעודות, כולל מע"מ)</span><b className="neg">{expenses === null ? '...' : `₪${expenses.toFixed(0)}`}</b></div>
-      <div className="summary-card"><span>הכנסות פחות הוצאות</span><b className={balance === null || balance >= 0 ? 'pos' : 'neg'}>{balance === null ? '...' : `₪${balance.toFixed(0)}`}</b></div>
+      <div className="summary-card"><span>סה"כ הכנסות ללא מע״מ (אחרי קופונים, כולל משלוח ששולם)</span><b className="pos">₪{totalRevenue.toFixed(0)}</b></div>
+      <div className="summary-card"><span>הוצאות (קליטת תעודות, ללא מע״מ)</span><b className="neg">{expenses === null ? '...' : `₪${expenses.toFixed(0)}`}</b></div>
+      <div className="summary-card"><span>הכנסות פחות הוצאות</span><b className={balance === null || balance >= 0 ? 'pos' : 'neg'}>{balance === null ? '...' : <>₪{balance.toFixed(0)} <small>ללא מע״מ</small></>}</b></div>
       {totalDiscount > 0 && <div className="summary-card"><span>הנחות קופונים</span><b className="neg">−₪{totalDiscount.toFixed(0)}</b></div>}
       <div className="summary-card">
-        <span>רווח כולל מע"מ ממכירות{unknownCount > 0 ? ` (${unknownCount} הזמנות בלי עלות)` : ''}</span>
-        <b className={totalProfit >= 0 ? 'pos' : 'neg'}>₪{totalProfit.toFixed(0)}</b>
+        <span>רווח ממכירות{unknownCount > 0 ? ` (${unknownCount} הזמנות בלי עלות)` : ''}{estimatedShip > 0 ? ` · ${estimatedShip} הזמנות עם משלוח לפי ממוצע (לא נבחרה חברת שליחויות)` : ''}</span>
+        <b className={totalProfit >= 0 ? 'pos' : 'neg'}>₪{totalProfit.toFixed(0)} <small>ללא מע״מ</small></b>
       </div>
     </div>
   )
@@ -697,7 +699,7 @@ function OrderLines({ order, onChanged }) {
             // מוצר שהוחלף / לא מסופק: הנתונים המקוריים נשארים לתצוגה (באפור וקו חוצה), אבל לא נספרים במכירה, בעלות ובמלאי
             const give = isGiveawayLine(l) && !l.not_supplied // מתנה / קד"מ: העלות מוצגת באפור, נספרת בפחת וקד"מ ולא ברווח
             const o = l.not_supplied || give ? calcOrder({ lines: [{ ...l, not_supplied: false }] }, new Set(), { raw: true }) : c
-            const oProfit = o.cost === null ? null : Math.round((o.sale - o.cost) * 100) / 100
+            const oProfit = o.cost === null ? null : Math.round((o.saleNoVat - o.cost) * 100) / 100
             const tip = give ? 'מתנה / קד״מ: לא נספר ברווח ההזמנה. העלות נספרת בפחת וקד״מ בדשבורד'
               : replaced.has(l.id) ? 'הנתונים לפני ההחלפה. לא נספרים: המכירה עברה למוצר המחליף' : 'לא מסופק: לא נספר בעלות ובמלאי'
             const old = (counted, orig, text) => counted === orig ? null : <span className="ns-val" title={tip}>{text}</span>
@@ -733,7 +735,7 @@ function OrderLines({ order, onChanged }) {
                 <td>{old(c.cost, o.cost, o.cost === null ? '—' : `₪${o.cost}`) || (c.cost === null ? <span title="המוצר לא מקושר או שלא הוזנה לו עלות">—</span> : `₪${c.cost}`)}</td>
                 <td>{l.not_supplied || give
                   ? <span className="ns-val" title={tip}>{oProfit === null ? '—' : `₪${oProfit}`}</span>
-                  : c.cost === null ? '—' : <span className={c.sale - c.cost >= 0 ? 'pos' : 'neg'}>₪{Math.round((c.sale - c.cost) * 100) / 100}</span>}</td>
+                  : c.cost === null ? '—' : <span className={c.saleNoVat - c.cost >= 0 ? 'pos' : 'neg'}>₪{Math.round((c.saleNoVat - c.cost) * 100) / 100}</span>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {!l.not_supplied && <ReadyButton line={l} onChanged={onChanged} />}
                   <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title={l.not_supplied ? 'להחזיר לסטטוס רגיל: המוצר יסופק' : 'לא לספק את המוצר הזה (הכסף וההזמנה לא משתנים)'} onClick={() => toggleSupplied(l)}>{l.not_supplied ? '↺ יסופק' : '✕ לא לספק'}</button>
@@ -775,7 +777,7 @@ function OrderLines({ order, onChanged }) {
     <div className="table-wrap" style={{ margin: '12px 0' }}>
       <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th>עלות</th><th>רווח לפני עמלה</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ, כולל הוצאות נלוות">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
         <tbody>
           {active.map(renderLine)}
@@ -790,7 +792,7 @@ function OrderLines({ order, onChanged }) {
         <div className="table-wrap ns-table" style={{ margin: '6px 0 12px' }}>
           <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th>עלות</th><th>רווח לפני עמלה</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ, כולל הוצאות נלוות">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
             <tbody>{inactive.map(renderLine)}</tbody>
           </table>
@@ -851,8 +853,8 @@ function AddFreeProduct({ order, onChanged, replace, onDone }) {
       const parents = new Set(p.data.map(x => x.wc_parent_id).filter(Boolean)) // מוצר ראשי שפוצל לוריאציות לא נבחר, רק הוריאציות
       const merged = new Set((mg.data || []).map(x => x.from_product_id)) // מוצר שאוחד למוצר אחר לא נבחר
       setProducts(p.data.filter(x => !parents.has(x.wc_product_id) && !merged.has(x.id)).map(x => ({ id: x.id, name: x.name, sku: x.sku || '', stock: stock.get(x.id) ?? 0, price: Number(x.price) || 0,
-        // עלות ליחידה מהפורטל (כולל מע"מ והוצאות נלוות), כמו בחישוב הרווח
-        cost: Number(x.cost_with_vat) > 0 ? Number(x.cost_with_vat) + (Number(x.extra_expenses) || 0) : null })))
+        // עלות ליחידה מהפורטל (ללא מע״מ, כולל הוצאות נלוות), כמו בחישוב הרווח
+        cost: Number(x.cost_with_vat) > 0 ? noVat(x.cost_with_vat) + (Number(x.extra_expenses) || 0) : null })))
     })
   }, [open])
 
@@ -944,8 +946,8 @@ function AddFreeProduct({ order, onChanged, replace, onDone }) {
           </div>
           <div className="cmp-sub">
             מחיר מכירה: <b>₪{lineSale}</b> (מחיר באתר ₪{lineBefore}, הנחת קופון ₪{coupon}){picked && !picked.custom && Number(picked.price) !== Number(unitBefore) && <> · המחיר של המוצר החדש באתר היום: ₪{picked.price} (לידיעה בלבד)</>}
-            {' · '}עלות מהפורטל: {picked?.custom ? '₪0 (טקסט חופשי)' : !picked ? 'בחר מוצר' : lineCostNew === null ? 'לא הוזנה עלות למוצר' : `₪${lineCostNew}`}
-            {lineCostNew !== null && picked && !picked.custom && <> · רווח לפני עמלה: <b className={lineSale - lineCostNew >= 0 ? 'pos' : 'neg'}>₪{r2(lineSale - lineCostNew)}</b></>}
+            {' · '}עלות מהפורטל (ללא מע״מ): {picked?.custom ? '₪0 (טקסט חופשי)' : !picked ? 'בחר מוצר' : lineCostNew === null ? 'לא הוזנה עלות למוצר' : `₪${lineCostNew}`}
+            {lineCostNew !== null && picked && !picked.custom && <> · רווח לפני משלוח ועמלה: <b className={noVat(lineSale) - lineCostNew >= 0 ? 'pos' : 'neg'}>₪{r2(noVat(lineSale) - lineCostNew)} ללא מע״מ</b></>}
           </div>
         </>
       )}
@@ -974,7 +976,6 @@ function OrderBreakdown({ order }) {
   // בדיקה שהסכומים זהים לאתר: מוצרים + משלוח = סה"כ ההזמנה באתר
   const siteTotal = order.wc_order_id && order.order_total != null ? Number(order.order_total) : null
   const mismatch = siteTotal !== null && Math.abs(siteTotal - c.paid) > 0.05
-  const ships = orderShips(order)
   const row = (label, value, cls, bold) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontWeight: bold ? 700 : 400 }}>
       <span>{label}</span><b className={cls}>{value}</b>
@@ -990,12 +991,16 @@ function OrderBreakdown({ order }) {
       {c.discount > 0 && row(`הנחת קופון${order.coupons ? ` (${order.coupons})` : ''}`, `−₪${c.discount}`, 'neg')}
       {row('תשלום בפועל על המוצרים (אחרי קופון, בלי משלוח)', `₪${c.sale}`)}
       {hr}
-      {row('עלות המוצרים כולל מע"מ והוצאות נלוות (מחיר קנייה ביום המכירה)', c.cost === null ? `חסרה עלות: ${c.missing.join(', ')}` : `−₪${c.cost}`, c.cost === null ? '' : 'neg')}
-      {row(`עמלת סליקה (0.75% + מע"מ מ-₪${c.paid})`, `−₪${c.fee}`, 'neg')}
-      {row(order.shipping_company ? `עלות משלוח (${order.shipping_company})` : ships ? 'עלות משלוח (לא נבחרה חברת שליחויות: לא מחושב)' : 'עלות משלוח (איסוף עצמי)', c.shipCost ? `−₪${c.shipCost}` : '₪0', c.shipCost ? 'neg' : '')}
+      <div className="cmp-sub" style={{ margin: '2px 0 4px' }}>חישוב הרווח — הכל ללא מע״מ:</div>
+      {row('מחיר המכירה ללא מע״מ', `₪${c.saleNoVat}`)}
+      {row('מחיר הקנייה ללא מע״מ, כולל הוצאות נלוות (ביום המכירה)', c.cost === null ? `חסרה עלות: ${c.missing.join(', ')}` : `−₪${c.cost}`, c.cost === null ? '' : 'neg')}
+      {c.cost !== null && row('הפרש (מכירה פחות קנייה)', `₪${Math.round((c.saleNoVat - c.cost) * 100) / 100}`, '', true)}
+      {row('הלקוח שילם על משלוח, ללא מע״מ', c.shippingNoVat ? `+₪${c.shippingNoVat}` : '₪0', c.shippingNoVat ? 'pos' : '')}
+      {row(order.shipping_company ? `עלות המשלוח שלנו ללא מע״מ (${order.shipping_company})` : c.shipEstimated ? `עלות המשלוח שלנו ללא מע״מ — ממוצע (לא נבחרה חברת שליחויות)` : 'עלות המשלוח שלנו (איסוף עצמי)', c.shipCost ? `−₪${c.shipCost}` : '₪0', c.shipCost ? 'neg' : '')}
+      {row(`עמלת סליקה ללא מע״מ (0.75% מ-₪${c.paid})`, `−₪${c.fee}`, 'neg')}
       {hr}
-      {row('רווח כולל מע"מ', c.promoOnly ? '🎁 קד״מ: לא נספר ברווח' : c.profit === null ? '—' : `₪${c.profit}`, c.promoOnly || c.profit === null ? '' : (c.profit >= 0 ? 'pos' : 'neg'), true)}
-      {c.giveCost > 0 && <div className="cmp-sub" style={{ marginTop: 4 }}>🎁 מתנה / קד״מ בהזמנה: עלות ₪{c.giveCost}. לא נכלל ברווח ההזמנה, ונספר בדשבורד ב"עלות מוצרים בפחת וקד״מ".</div>}
+      {row('רווח', c.promoOnly ? '🎁 קד״מ: לא נספר ברווח' : c.profit === null ? '—' : `₪${c.profit} ללא מע״מ${c.shipEstimated ? ' (משלוח לפי ממוצע)' : ''}`, c.promoOnly || c.profit === null ? '' : (c.profit >= 0 ? 'pos' : 'neg'), true)}
+      {c.giveCost > 0 && <div className="cmp-sub" style={{ marginTop: 4 }}>🎁 מתנה / קד״מ בהזמנה: עלות ₪{c.giveCost} ללא מע״מ. לא נכלל ברווח ההזמנה, ונספר בדשבורד ב"עלות מוצרים בפחת וקד״מ".</div>}
     </div>
   )
 }
@@ -1130,12 +1135,13 @@ function ProductBreakdown({ form }) {
   )
   return (
     <div className="summary-card" style={{ display: 'block', margin: '12px 0' }}>
-      {row('עלות אחרי הנחת ספק', `₪${c.costAfterDiscount}`)}
-      {row('עלות כולל מע"מ 18%', `₪${c.costWithVat}`)}
-      {row('עמלת סליקה (0.75% + מע"מ)', `₪${c.clearingFee}`)}
-      {c.extra > 0 && row('הוצאות נלוות', `₪${c.extra}`)}
+      {row('מחיר מכירה ללא מע״מ', `₪${c.priceNoVat}`)}
+      {row('מחיר קנייה ללא מע״מ (אחרי הנחת ספק)', `−₪${c.costAfterDiscount}`, 'neg')}
+      {c.extra > 0 && row('הוצאות נלוות', `−₪${c.extra}`, 'neg')}
+      {row('עמלת סליקה ללא מע״מ (0.75%)', `−₪${c.clearingFee}`, 'neg')}
+      <div className="cmp-sub">לידיעה: מחיר קנייה כולל מע״מ ₪{c.costWithVat}</div>
       <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '6px 0' }} />
-      {row('רווח סופי', `₪${c.profit} (${c.margin}%)`, c.profit >= 0 ? 'pos' : 'neg')}
+      {row('רווח סופי (בלי משלוח)', `₪${c.profit} ללא מע״מ (${c.margin}%)`, c.profit >= 0 ? 'pos' : 'neg')}
     </div>
   )
 }

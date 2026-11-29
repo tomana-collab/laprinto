@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
+import { noVat } from '../lib/pricing'
 
 export default function Bundles() {
   const { user } = useAuth()
@@ -12,8 +13,8 @@ export default function Bundles() {
   async function load() {
     setError('')
     const [b, p] = await Promise.all([
-      supabase.from('bundles').select('*, bundle_products(product_id, products(id, name, cost, extra_expenses))').order('created_at', { ascending: false }),
-      supabase.from('products').select('id, name, cost, extra_expenses').order('name'),
+      supabase.from('bundles').select('*, bundle_products(product_id, products(id, name, cost, cost_after_discount, extra_expenses))').order('created_at', { ascending: false }),
+      supabase.from('products').select('id, name, cost, cost_after_discount, extra_expenses').order('name'),
     ])
     if (b.error) { setError(b.error.message); return }
     if (p.error) { setError(p.error.message); return }
@@ -24,7 +25,7 @@ export default function Bundles() {
   useEffect(() => { load() }, [])
 
   function bundleCost(bundle) {
-    return bundle.bundle_products.reduce((a, bp) => a + (bp.products?.cost || 0) + (bp.products?.extra_expenses || 0), 0)
+    return bundle.bundle_products.reduce((a, bp) => a + (Number(bp.products?.cost_after_discount ?? bp.products?.cost) || 0) + (Number(bp.products?.extra_expenses) || 0), 0)
   }
 
   async function handleSave({ name, price, notes, productIds }) {
@@ -78,9 +79,9 @@ export default function Bundles() {
             <tr>
               <th>שם המארז</th>
               <th>מוצרים</th>
-              <th>עלות</th>
+              <th>עלות (ללא מע״מ)</th>
               <th>מחיר מכירה</th>
-              <th>רווח</th>
+              <th>רווח (ללא מע״מ)</th>
               <th>מרווח</th>
             </tr>
           </thead>
@@ -91,8 +92,9 @@ export default function Bundles() {
             {bundles.map(bundle => {
               const cost = bundleCost(bundle)
               const price = bundle.price || 0
-              const profit = price - cost
-              const margin = price > 0 ? Math.round((profit / price) * 100) : 0
+              // רווח ללא מע״מ: מחיר המארז ללא מע״מ פחות העלות (מחיר קנייה ללא מע״מ + הוצאות נלוות)
+              const profit = noVat(price) - cost
+              const margin = price > 0 ? Math.round((profit / noVat(price)) * 100) : 0
               return (
                 <tr key={bundle.id} onClick={() => setEditing(bundle)}>
                   <td>{bundle.name}</td>
@@ -135,9 +137,9 @@ function BundleModal({ products, initial, onCancel, onSave, onDelete }) {
     })
   }
 
-  const cost = products.reduce((a, p) => selected.has(p.id) ? a + (p.cost || 0) + (p.extra_expenses || 0) : a, 0)
-  const profit = Number(price || 0) - cost
-  const margin = price > 0 ? Math.round((profit / price) * 100) : 0
+  const cost = products.reduce((a, p) => selected.has(p.id) ? a + (Number(p.cost_after_discount ?? p.cost) || 0) + (Number(p.extra_expenses) || 0) : a, 0)
+  const profit = noVat(price) - cost
+  const margin = price > 0 ? Math.round((profit / noVat(price)) * 100) : 0
 
   return (
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onCancel() }}>
@@ -174,7 +176,7 @@ function BundleModal({ products, initial, onCancel, onSave, onDelete }) {
 
         <div className="summary-row" style={{ marginBottom: 0 }}>
           <div className="summary-card"><span>עלות המארז</span><b>₪{cost.toFixed(0)}</b></div>
-          <div className="summary-card"><span>רווח</span><b className={profit >= 0 ? 'pos' : 'neg'}>₪{profit.toFixed(0)}</b></div>
+          <div className="summary-card"><span>רווח</span><b className={profit >= 0 ? 'pos' : 'neg'}>₪{profit.toFixed(0)} <small>ללא מע״מ</small></b></div>
           <div className="summary-card"><span>מרווח</span><b>{margin}%</b></div>
         </div>
 

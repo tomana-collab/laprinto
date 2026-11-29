@@ -442,7 +442,7 @@ function ComparisonView({ onChanged }) {
               <th className="n">עלות ספק</th>
               <th className="n">עלות כולל מע״מ</th>
               <th className="n">המחיר שלי</th>
-              <th className="n">רווח משוער</th>
+              <th className="n">רווח משוער (ללא מע״מ)</th>
               <th className="n">רווחיות</th>
               <th className="cmp-lowest-h">הזול ביותר אצל מתחרה</th>
               {shownStores.map(s => (
@@ -651,7 +651,7 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
           <Fact label="המחיר שלי" value={row.price > 0 ? ils(row.price) : '—'} strong />
           <Fact label="עלות ספק" value={hasCost(row) ? ils(row.cost) : 'עלות חסרה'} warn={!hasCost(row)} />
           <Fact label="עלות כולל מע״מ" value={hasCost(row) ? ils(row.cost_with_vat) : '—'} />
-          <Fact label="רווח משוער" value={hasCost(row) ? ils(row.profit) : '—'} />
+          <Fact label="רווח משוער (ללא מע״מ)" value={hasCost(row) ? ils(row.profit) : '—'} />
           <Fact label="רווחיות" value={hasCost(row) ? pct(row.margin) : '—'} />
           <Fact label="הזול אצל מתחרה" value={row.lowest ? `${ils(row.lowest.price)} · ${row.lowest.store_name}` : '—'} />
         </div>

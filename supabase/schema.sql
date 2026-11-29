@@ -53,13 +53,13 @@ create table if not exists products (
   -- נוסחת רווח: עלות אחרי הנחה, + מע"מ 18%, עמלת סליקה 0.75% + מע"מ, ואז רווח סופי
   cost_after_discount numeric generated always as (round(cost * (1 - supplier_discount_percent / 100), 2)) stored,
   cost_with_vat numeric generated always as (round(cost * (1 - supplier_discount_percent / 100) * 1.18, 2)) stored,
-  clearing_fee numeric generated always as (round(price * 0.0075 * 1.18, 2)) stored,
+  clearing_fee numeric generated always as (round(price * 0.0075, 2)) stored,  -- ללא מע״מ
   profit numeric generated always as (
-    round(price - cost * (1 - supplier_discount_percent / 100) * 1.18 - price * 0.0075 * 1.18 - extra_expenses, 2)
+    round(price / 1.18 - cost * (1 - supplier_discount_percent / 100) - price * 0.0075 - extra_expenses, 2)  -- רווח ללא מע״מ
   ) stored,
   margin_percent numeric generated always as (
     case when price > 0 then round(
-      (price - cost * (1 - supplier_discount_percent / 100) * 1.18 - price * 0.0075 * 1.18 - extra_expenses) / price * 100,
+      (price / 1.18 - cost * (1 - supplier_discount_percent / 100) - price * 0.0075 - extra_expenses) / (price / 1.18) * 100,
     1) else 0 end
   ) stored,
   created_by text,

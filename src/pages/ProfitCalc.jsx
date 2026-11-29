@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { calcProduct, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
 
-// מחשבון רווח: מחיר מכירה → כמה נשאר אחרי עלות הקנייה (כולל מע"מ, אחרי הנחת ספק), הוצאות נלוות ועמלת סליקה.
+// מחשבון רווח ללא מע״מ: מחיר מכירה ללא מע״מ → כמה נשאר אחרי מחיר הקנייה ללא מע״מ (אחרי הנחת ספק), הוצאות נלוות ועמלת סליקה.
 // בלי משלוח. אפשר לבחור מוצר (העלות נמשכת ממנו) או להזין עלות ידנית. אותה נוסחה כמו ברווחיות המוצרים (lib/pricing)
 const r2 = n => Math.round(n * 100) / 100
 const ils = n => `₪${r2(n).toLocaleString('he-IL', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
@@ -42,7 +42,7 @@ export default function ProfitCalc() {
   const paid = r2(sale - couponAmt) // מה שהלקוח משלם בפועל (כולל מע"מ)
   const c = useMemo(() => calcProduct({ cost, supplier_discount_percent: disc, extra_expenses: extra, price: paid }), [cost, disc, extra, paid])
   // מחיר מינימלי בלי הפסד: המחיר שבו הרווח 0 (העמלה היא אחוז מהמחיר)
-  const breakEven = r2((c.costWithVat + c.extra) / (1 - CLEARING_RATE * (1 + VAT_RATE)))
+  const breakEven = r2((c.costAfterDiscount + c.extra) / (1 / (1 + VAT_RATE) - CLEARING_RATE))
   const ready = sale > 0 && Number(cost) > 0
 
   const row = (label, value, cls, bold) => (
@@ -56,7 +56,7 @@ export default function ProfitCalc() {
     <div>
       <div className="module-head"><h2>🧮 מחשבון רווח</h2></div>
       <div className="cmp-sub" style={{ marginBottom: 14 }}>
-        מכניסים מחיר מכירה ורואים כמה נשאר אחרי עלות הקנייה, הוצאות נלוות ועמלת סליקה. בלי משלוח. אפשר לבחור מוצר כדי למשוך את העלות שלו, או להזין ידנית.
+        מכניסים מחיר מכירה ורואים כמה נשאר אחרי עלות הקנייה, הוצאות נלוות ועמלת סליקה — הכל ללא מע״מ. בלי משלוח. אפשר לבחור מוצר כדי למשוך את העלות שלו, או להזין ידנית.
       </div>
 
       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -91,14 +91,14 @@ export default function ProfitCalc() {
           {couponAmt > 0 && row(`הנחת קופון (${Number(coupon)}%)`, `−${ils(couponAmt)}`, 'neg')}
           {couponAmt > 0 && row('הלקוח משלם', ils(paid))}
           {hr}
-          {row('עלות קנייה אחרי הנחת ספק (לפני מע״מ)', `−${ils(c.costAfterDiscount)}`, 'neg')}
-          {row('עלות קנייה כולל מע״מ 18%', `−${ils(c.costWithVat)}`, 'neg')}
+          {row('מחיר מכירה ללא מע״מ', ils(c.priceNoVat))}
+          {row('מחיר קנייה ללא מע״מ (אחרי הנחת ספק)', `−${ils(c.costAfterDiscount)}`, 'neg')}
           {c.extra > 0 && row('הוצאות נלוות', `−${ils(c.extra)}`, 'neg')}
-          {row('עמלת סליקה (0.75% + מע״מ)', `−${ils(c.clearingFee)}`, 'neg')}
+          {row('עמלת סליקה ללא מע״מ (0.75%)', `−${ils(c.clearingFee)}`, 'neg')}
           {hr}
-          {row('רווח (כולל מע״מ)', ready ? ils(c.profit) : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '', true)}
-          {row('מרווח מהמחיר', ready ? `${c.margin}%` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '')}
-          {Number(cost) > 0 && row('מחיר מינימלי בלי הפסד', ils(breakEven))}
+          {row('רווח', ready ? `${ils(c.profit)} ללא מע״מ` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '', true)}
+          {row('מרווח מהמחיר ללא מע״מ', ready ? `${c.margin}%` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '')}
+          {Number(cost) > 0 && row('מחיר מינימלי בלי הפסד (כולל מע״מ, כמו באתר)', ils(breakEven))}
           {picked && picked.price > 0 && Number(price) !== Number(picked.price) && <div className="cmp-sub" style={{ marginTop: 6 }}>המחיר באתר היום: {ils(picked.price)}</div>}
         </div>
       </div>
