@@ -25,7 +25,7 @@ export const SHIPPING_COMPANIES = [
   { key: 'hovalot', label: 'הובלות' },
   { key: 'us', label: 'אנחנו', free: true }, // אנחנו מוסרים בעצמנו: ללא עלות, לא יורד מהרווח
 ]
-const COMPANY_COST = { freddy: 50, hovalot: 45, us: 0 }
+const COMPANY_COST = { freddy: 42.37, hovalot: 38.14, us: 0 } // ברירת מחדל לפני מע״מ (50 / 45 כולל מע״מ)
 export const setCompanyCost = (key, n) => { if (n !== undefined && n !== null) COMPANY_COST[key] = Number(n) || 0 }
 export const getCompanyCost = key => SHIPPING_COMPANIES.find(c => c.key === key)?.free ? 0 : (COMPANY_COST[key] ?? 0)
 const companyKey = label => SHIPPING_COMPANIES.find(c => c.label === label)?.key
