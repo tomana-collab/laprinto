@@ -16,6 +16,7 @@ export default function ProfitCalc() {
   const [cost, setCost] = useState('')
   const [disc, setDisc] = useState('')
   const [extra, setExtra] = useState('')
+  const [target, setTarget] = useState('80') // רווח יעד ליחידה, ללא מע״מ
 
   useEffect(() => {
     supabase.from('products').select('id, name, sku, cost, supplier_discount_percent, extra_expenses, price, wc_product_id, wc_parent_id')
@@ -35,7 +36,7 @@ export default function ProfitCalc() {
     setExtra(p.extra_expenses ? String(p.extra_expenses) : '')
     setPrice(p.price ? String(p.price) : '')
   }
-  function clear() { setPicked(null); setPrice(''); setCoupon(''); setCost(''); setDisc(''); setExtra('') }
+  function clear() { setPicked(null); setPrice(''); setCoupon(''); setCost(''); setDisc(''); setExtra(''); setTarget('80') }
 
   const sale = Number(price) || 0
   const couponAmt = r2(sale * (Number(coupon) || 0) / 100)
@@ -44,6 +45,12 @@ export default function ProfitCalc() {
   // מחיר מינימלי בלי הפסד: המחיר שבו הרווח 0 (העמלה היא אחוז מהמחיר)
   const breakEven = r2((c.costAfterDiscount + c.extra) / (1 / (1 + VAT_RATE) - CLEARING_RATE))
   const ready = sale > 0 && Number(cost) > 0
+  // מחיר מכירה מומלץ (כולל מע״מ, כמו באתר, לפני קופון): המחיר שבו נשאר בדיוק רווח היעד אחרי הכל
+  const couponPct = Math.min(Number(coupon) || 0, 99.9)
+  const targetNum = Number(target) || 0
+  const recPaid = (c.costAfterDiscount + c.extra + targetNum) / (1 / (1 + VAT_RATE) - CLEARING_RATE)
+  const recommended = Math.ceil(recPaid / (1 - couponPct / 100))
+  const gap = sale > 0 ? r2(sale - recommended) : null
 
   const row = (label, value, cls, bold) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontWeight: bold ? 700 : 400, fontSize: bold ? 17 : undefined }}>
@@ -84,6 +91,7 @@ export default function ProfitCalc() {
           <div className="field"><label>עלות קנייה ליחידה (₪, לפני מע״מ)</label><input type="number" min="0" step="0.01" value={cost} onChange={e => setCost(e.target.value)} /></div>
           <div className="field"><label>הנחת ספק (%)</label><input type="number" min="0" max="100" step="0.1" value={disc} onChange={e => setDisc(e.target.value)} /></div>
           <div className="field"><label>הוצאות נלוות ליחידה (₪, אריזה וכו׳)</label><input type="number" min="0" step="0.01" value={extra} onChange={e => setExtra(e.target.value)} /></div>
+          <div className="field"><label>רווח יעד ליחידה (₪, ללא מע״מ)</label><input type="number" min="0" step="1" value={target} onChange={e => setTarget(e.target.value)} /></div>
         </div>
 
         <div className="summary-card" style={{ display: 'block', flex: '1 1 320px', maxWidth: 460 }}>
@@ -99,6 +107,18 @@ export default function ProfitCalc() {
           {row('רווח', ready ? `${ils(c.profit)} ללא מע״מ` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '', true)}
           {row('מרווח מהמחיר ללא מע״מ', ready ? `${c.margin}%` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '')}
           {Number(cost) > 0 && row('מחיר מינימלי בלי הפסד (כולל מע״מ, כמו באתר)', ils(breakEven))}
+          {Number(cost) > 0 && (
+            <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--soft, rgba(127,127,127,0.08))' }}>
+              {row(`מחיר מכירה מומלץ לרווח של ${ils(targetNum)} ללא מע״מ`, ils(recommended), 'pos', true)}
+              <div className="cmp-sub">
+                כולל מע״מ, כמו באתר{couponPct > 0 ? `, לפני קופון של ${couponPct}%` : ''}. מעוגל כלפי מעלה לשקל. בלי משלוח.
+                {gap !== null && (gap >= 0
+                  ? <> המחיר שהזנת גבוה ב-{ils(gap)} מהמומלץ.</>
+                  : <> <span className="neg">המחיר שהזנת נמוך ב-{ils(-gap)} מהמומלץ.</span></>)}
+              </div>
+              {Number(price) !== recommended && <button type="button" className="cmp-tool" style={{ marginTop: 6 }} onClick={() => setPrice(String(recommended))}>השתמש במחיר המומלץ</button>}
+            </div>
+          )}
           {picked && picked.price > 0 && Number(price) !== Number(picked.price) && <div className="cmp-sub" style={{ marginTop: 6 }}>המחיר באתר היום: {ils(picked.price)}</div>}
         </div>
       </div>
