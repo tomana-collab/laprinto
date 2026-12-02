@@ -22,6 +22,9 @@ const EXPENSE = MODULES.expenses // שדות וטבלה של הוצאה כללי
 const monthLabel = m => new Date(`${m}-01T12:00:00`).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' })
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0)
 const NO_SUPPLIER = 'ללא ספק'
+// יש תשלום שנרשם בדף הספקים: מצב התשלום משתנה רק משם
+const hasPayment = r => (r.supplier_payment_allocations || []).length > 0
+const PAY_NOTE = 'התשלום נרשם בדף הספקים. כדי לשנות, מבטלים אותו שם'
 
 // תעודת סחורה והוצאה כללית באותה צורה, כדי שיוצגו ויסוכמו באותה טבלה
 const fromReceipt = r => ({
@@ -65,11 +68,11 @@ export default function Receipts({ focusId }) {
     setError('')
     const [r, p, s, x, t] = await Promise.all([
       supabase.from('stock_receipts')
-        .select('*, suppliers(name), stock_receipt_items(id, product_id, quantity, unit_cost, discount_percent, products(name, sku))')
+        .select('*, suppliers(name), stock_receipt_items(id, product_id, quantity, unit_cost, discount_percent, products(name, sku)), supplier_payment_allocations(id)')
         .order('doc_date', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('products').select('id, name, sku, cost, supplier_discount_percent, wc_product_id, wc_parent_id').order('name'),
       supabase.from('suppliers').select('id, name').order('name'),
-      supabase.from('expenses').select(EXPENSE.selectQuery).order('expense_date', { ascending: false }), // לעובד שאינו אדמין חוזר ריק (RLS)
+      supabase.from('expenses').select(`${EXPENSE.selectQuery}, supplier_payment_allocations(id)`).order('expense_date', { ascending: false }), // לעובד שאינו אדמין חוזר ריק (RLS)
       supabase.from('team_members').select('id, full_name, email, role'),
     ])
     const err = [r, p, s, x, t].find(x => x.error)
@@ -81,8 +84,9 @@ export default function Receipts({ focusId }) {
   const [focused, setFocused] = useState(null)
   useEffect(() => {
     if (!focusId || !receipts || focused === focusId) return
-    const r = receipts.find(x => x.id === focusId)
+    const r = receipts.find(x => x.id === focusId), x = expenses.find(e => e.id === focusId)
     if (r) { setEditing(r); setFocused(focusId) }
+    else if (x) { setEditingExp(x); setFocused(focusId) }
   }, [focusId, receipts])
 
   async function handleSave({ supplier_id, doc_number, doc_date, notes, status, payment_status, paid_amount, paid_at, paid_by, payment_method, payment_ref, items, updateCost = true }) {
@@ -108,6 +112,7 @@ export default function Receipts({ focusId }) {
       const changed = Math.abs(gross({ stock_receipt_items: clean }) - gross(editing)) > 0.01
         || (doc_number || '') !== (editing.doc_number || '') || (supplier_id || null) !== (editing.supplier_id || null)
       if (changed && editing.ledger_checked_at) Object.assign(fields, ledgerPatch(false))
+      if (hasPayment(editing)) for (const k of ['payment_status', 'paid_by', 'payment_method', 'payment_ref', 'paid_amount', 'paid_at']) delete fields[k]
       const { error: e0 } = await supabase.from('stock_receipts').update(fields).eq('id', editing.id)
       if (e0) { setError(e0.message); return }
       const { error: e2 } = await supabase.from('stock_receipt_items').insert(rows(editing.id))
@@ -159,7 +164,7 @@ export default function Receipts({ focusId }) {
     setSel(new Set()); load()
   }
   async function deleteExpenses(ids) {
-    if (!window.confirm(ids.length === 1 ? 'למחוק את ההוצאה? אי אפשר לבטל.' : `למחוק ${ids.length} הוצאות? אי אפשר לבטל.`)) return
+    if (!window.confirm(ids.length === 1 ? `למחוק את ההוצאה? אי אפשר לבטל.${expenses.some(x => x.id === ids[0] && hasPayment(x)) ? '\nהתשלום שנרשם עליה יישאר כיתרת זכות אצל הספק.' : ''}` : `למחוק ${ids.length} הוצאות? אי אפשר לבטל.`)) return
     const { error: e } = await supabase.from('expenses').delete().in('id', ids)
     if (e) { setError(e.message); return }
     setSel(new Set()); setEditingExp(null); load()
@@ -184,7 +189,7 @@ export default function Receipts({ focusId }) {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('למחוק את התעודה? הכמויות שלה יורדו מהמלאי.')) return
+    if (!window.confirm(`למחוק את התעודה? הכמויות שלה יורדו מהמלאי.${hasPayment(editing || {}) ? '\nהתשלום שנרשם עליה יישאר כיתרת זכות אצל הספק.' : ''}`)) return
     const { error: e } = await supabase.from('stock_receipts').delete().eq('id', id)
     if (e) { setError(e.message); return }
     setEditing(null); load()
@@ -397,16 +402,16 @@ export default function Receipts({ focusId }) {
                   <td>{x.supplier === NO_SUPPLIER ? '—' : x.supplier}</td>
                   {gCols && <td>{isGoods ? <span className={r.status === 'בהמתנה לאספקה' ? 'neg' : 'pos'}>{r.status || 'סופק'}</span> : '—'}</td>}
                   <td onClick={e => e.stopPropagation()}>
-                    {isGoods ? <select className={`pay-select ${payClass(r.payment_status)}`} value={r.payment_status || ''} onChange={e => setPayment(r, e.target.value)}>
+                    {isGoods ? <select className={`pay-select ${payClass(r.payment_status)}`} disabled={hasPayment(r)} title={hasPayment(r) ? PAY_NOTE : undefined} value={r.payment_status || ''} onChange={e => setPayment(r, e.target.value)}>
                       <option value="">לא סומן</option>
                       {PAY.map(p => <option key={p} value={p}>{p}</option>)}
-                    </select> : <select className={`pay-select ${payClass(x.paid ? 'שולם' : 'לא שולם')}`} value={r.status || ''} onChange={e => patchExpenses([r.id], { status: e.target.value })}>
+                    </select> : <select className={`pay-select ${payClass(x.paid ? 'שולם' : 'לא שולם')}`} disabled={hasPayment(r)} title={hasPayment(r) ? PAY_NOTE : undefined} value={r.status || ''} onChange={e => patchExpenses([r.id], { status: e.target.value })}>
                       {EXPENSE.statusOptions.map(p => <option key={p} value={p}>{p}</option>)}
                     </select>}
                     {r.payment_status === 'שולם חלקית' && <div className="cmp-sub">נותר {money(x.owed)}</div>}
                   </td>
                   <td onClick={e => e.stopPropagation()}>
-                    {isGoods ? <select className="pay-select" value={r.paid_by || ''} onChange={e => setPayer(r, e.target.value)}>
+                    {isGoods ? <select className="pay-select" disabled={hasPayment(r)} title={hasPayment(r) ? PAY_NOTE : undefined} value={r.paid_by || ''} onChange={e => setPayer(r, e.target.value)}>
                       <option value="">—</option>
                       {PAYERS.map(p => <option key={p} value={p}>{p}</option>)}
                     </select> : <select className="pay-select" value={r.paid_by || ''} onChange={e => patchExpenses([r.id], { paid_by: e.target.value || null })}>
@@ -534,26 +539,27 @@ function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, o
             </select>
           </div>
           <div className="field"><label>תשלום לספק</label>
-            <select value={payStatus} onChange={e => setPayStatus(e.target.value)}>
+            <select disabled={hasPayment(initial)} title={hasPayment(initial) ? PAY_NOTE : undefined} value={payStatus} onChange={e => setPayStatus(e.target.value)}>
               <option value="">לא סומן</option>
               {PAY.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
           </div>
-          {payStatus && payStatus !== 'לא שולם' && <div className="field"><label>מי שילם</label>
+          {!hasPayment(initial) && payStatus && payStatus !== 'לא שולם' && <div className="field"><label>מי שילם</label>
             <select value={paidBy} onChange={e => setPaidBy(e.target.value)}>
               <option value="">—</option>
               {PAYERS.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
           </div>}
-          {payStatus === 'שולם חלקית' && <div className="field"><label>כמה שולם (₪, כולל מע״מ)</label><input type="number" min="0" step="0.01" value={paidAmount} onChange={e => setPaidAmount(e.target.value)} /></div>}
-          {payStatus && payStatus !== 'לא שולם' && <div className="field"><label>תאריך תשלום</label><input type="date" value={paidAt || today()} onChange={e => setPaidAt(e.target.value)} /></div>}
-          {payStatus && payStatus !== 'לא שולם' && <div className="field"><label>איך שולם</label>
+          {hasPayment(initial) && <div className="field"><label>פרטי התשלום</label><div className="cmp-sub">{PAY_NOTE}</div></div>}
+          {!hasPayment(initial) && payStatus === 'שולם חלקית' && <div className="field"><label>כמה שולם (₪, כולל מע״מ)</label><input type="number" min="0" step="0.01" value={paidAmount} onChange={e => setPaidAmount(e.target.value)} /></div>}
+          {!hasPayment(initial) && payStatus && payStatus !== 'לא שולם' && <div className="field"><label>תאריך תשלום</label><input type="date" value={paidAt || today()} onChange={e => setPaidAt(e.target.value)} /></div>}
+          {!hasPayment(initial) && payStatus && payStatus !== 'לא שולם' && <div className="field"><label>איך שולם</label>
             <select value={method} onChange={e => setMethod(e.target.value)}>
               <option value="">—</option>
               {METHODS.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
           </div>}
-          {payStatus && payStatus !== 'לא שולם' && <div className="field"><label>אסמכתא (לא חובה)</label><input type="text" value={payRef} placeholder="מס׳ העברה / צ׳ק" onChange={e => setPayRef(e.target.value)} /></div>}
+          {!hasPayment(initial) && payStatus && payStatus !== 'לא שולם' && <div className="field"><label>אסמכתא (לא חובה)</label><input type="text" value={payRef} placeholder="מס׳ העברה / צ׳ק" onChange={e => setPayRef(e.target.value)} /></div>}
           <div className="field"><label>הערות</label><input type="text" value={notes} onChange={e => setNotes(e.target.value)} /></div>
         </div>
 

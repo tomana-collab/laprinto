@@ -9,6 +9,8 @@ import LiveStatus from '../components/LiveStatus'
 import SimpleStock from '../components/SimpleStock'
 import Writeoffs from '../components/Writeoffs'
 import Wholesale from '../components/Wholesale'
+import Promos, { loadPromos } from '../components/Promos'
+import StockOut from '../components/StockOut'
 import { inCategory, categoryOptions } from '../lib/category'
 
 const num = n => (Number(n) || 0).toLocaleString('he-IL', { maximumFractionDigits: 2 })
@@ -36,6 +38,10 @@ export default function Inventory() {
   const [writeoffUnits, setWriteoffUnits] = useState(null) // יחידות שנרשמו כפחת
   const [takenUnits, setTakenUnits] = useState(null) // יחידות שנלקחו בעלות
   const [wholesaleUnits, setWholesaleUnits] = useState(null) // יחידות שנמכרו לסיטונאות
+  const [promoUnits, setPromoUnits] = useState(null) // יחידות שניתנו כקד״מ
+  const [out, setOut] = useState(null) // הוצאה מהמלאי: { product } או {} = בוחרים מוצר בחלון
+  const [version, setVersion] = useState(0) // מתקדם אחרי הוצאה, כדי שהרשימות ייטענו מחדש
+  const [buyers, setBuyers] = useState([]) // סוחרים קיימים, להשלמה אוטומטית
   const [allCount, setAllCount] = useState(null) // מוצרים בחלון "כל המוצרים"
   const [simpleCount, setSimpleCount] = useState(null) // מספר המוצרים בחלון "במלאי" (חישוב פשוט לפי מק"ט)
   const [q, setQ] = useState('')
@@ -80,7 +86,19 @@ export default function Inventory() {
   }
   useEffect(() => { load() }, [])
   // המסך חי: מתעדכן מיד כשנקלטת תעודה / מגיעה הזמנה / משתנה מוצר, וגם בחזרה ללשונית וכל דקה
-  const liveState = useLiveReload(load, ['stock_receipts', 'stock_receipt_items', 'orders', 'products'])
+  const liveState = useLiveReload(load, ['stock_receipts', 'stock_receipt_items', 'orders', 'products', 'stock_writeoffs'])
+  // מספר היחידות על הלשוניות, גם לפני שפותחים אותן
+  async function loadUnits() {
+    const [w, promos] = await Promise.all([supabase.from('stock_writeoffs').select('kind, quantity, sold_to'), loadPromos().catch(() => null)])
+    const units = list => (list || []).reduce((a, x) => a + Number(x.quantity), 0)
+    if (!w.error) {
+      setWriteoffUnits(units(w.data.filter(x => x.kind === 'פחת'))); setTakenUnits(units(w.data.filter(x => x.kind === 'נלקח בעלות'))); setWholesaleUnits(units(w.data.filter(x => x.kind === 'נמכר לסיטונאות')))
+      setBuyers([...new Set(w.data.filter(x => x.kind === 'נמכר לסיטונאות').map(x => x.sold_to).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he')))
+    }
+    if (promos) setPromoUnits(promos.reduce((a, r) => a + r.qty, 0))
+  }
+  useEffect(() => { loadUnits() }, [])
+  const changed = () => { load(); loadUnits() }
 
   // ספירת מלאי: המשתמש מזין כמה יש בפועל, ואנחנו מחשבים מלאי פתיחה כך שהמלאי הנוכחי יתאים
   async function saveCount(row, actual, min) {
@@ -113,6 +131,7 @@ export default function Inventory() {
     { key: 'unsold', label: 'במלאי, אף פעם לא נמכר', test: r => r.stock > 0 && r.sold_total === 0 },
     { key: 'low', label: 'מלאי נמוך (פחות מ-2)', test: r => r.stock > 0 && status(r).key === 'low' },
     { key: 'writeoff', label: 'פחת', test: () => false },
+    { key: 'promo', label: 'קד״מ', test: () => false },
     { key: 'taken', label: 'נלקח בעלות', test: () => false },
     { key: 'wholesale', label: 'נמכר לסיטונאות', test: () => false },
   ]
@@ -135,6 +154,7 @@ export default function Inventory() {
         <h2>📦 מלאי <LiveStatus {...liveState} onRefresh={liveState.refresh} /></h2>
         <div style={{ display: 'flex', gap: 8 }}>
           {countMode && <button className="btn-add" onClick={() => { setCountMode(false); setCounts({}) }}>ביטול</button>}
+          {!countMode && <button className="btn-add" onClick={() => setOut({})}>➖ הוצאה מהמלאי</button>}
           <button className="btn-add" disabled={savingCount} onClick={() => countMode ? saveCounts() : setCountMode(true)}>
             {countMode ? (savingCount ? 'שומר...' : 'שמירת ספירה') : '📝 ספירת מלאי'}
           </button>
@@ -175,14 +195,15 @@ export default function Inventory() {
       <div className="status-filter">
         {FILTERS.map(f => (
           <button key={f.key} className={filter === f.key ? 'active' : ''} onClick={() => setFilter(f.key)}>
-            {f.label} <span style={{ opacity: 0.6 }}>({f.key === 'instock' && simpleCount !== null ? `${simpleCount} יח׳` : f.key === 'all' ? (allCount ?? '…') : f.key === 'writeoff' ? `${writeoffUnits ?? '…'} יח׳` : f.key === 'taken' ? `${takenUnits ?? '…'} יח׳` : f.key === 'wholesale' ? `${wholesaleUnits ?? '…'} יח׳` : base.filter(f.test).length})</span>
+            {f.label} <span style={{ opacity: 0.6 }}>({f.key === 'instock' && simpleCount !== null ? `${simpleCount} יח׳` : f.key === 'all' ? (allCount ?? '…') : f.key === 'writeoff' ? `${writeoffUnits ?? '…'} יח׳` : f.key === 'promo' ? `${promoUnits ?? '…'} יח׳` : f.key === 'taken' ? `${takenUnits ?? '…'} יח׳` : f.key === 'wholesale' ? `${wholesaleUnits ?? '…'} יח׳` : base.filter(f.test).length})</span>
           </button>
         ))}
       </div>
 
-      {filter === 'writeoff' && !countMode ? <Writeoffs key="writeoff" onCount={setWriteoffUnits} /> : filter === 'taken' && !countMode ? <Writeoffs key="taken" kind="נלקח בעלות" onCount={setTakenUnits} />
-        : filter === 'wholesale' && !countMode ? <Wholesale onCount={setWholesaleUnits} /> : filter === 'instock' && !countMode ? <SimpleStock q={q} category={category} onCount={(n, units) => setSimpleCount(units)} />
-        : filter === 'all' && !countMode ? <SimpleStock all q={q} category={category} onCount={n => setAllCount(n)} /> : (
+      {filter === 'writeoff' && !countMode ? <Writeoffs key="writeoff" onCount={setWriteoffUnits} onChanged={changed} /> : filter === 'taken' && !countMode ? <Writeoffs key="taken" kind="נלקח בעלות" onCount={setTakenUnits} onChanged={changed} />
+        : filter === 'promo' && !countMode ? <Promos onCount={setPromoUnits} onChanged={changed} />
+        : filter === 'wholesale' && !countMode ? <Wholesale onCount={setWholesaleUnits} onChanged={changed} /> : filter === 'instock' && !countMode ? <SimpleStock key={`in${version}`} onOut={product => setOut({ product })} q={q} category={category} onCount={(n, units) => setSimpleCount(units)} />
+        : filter === 'all' && !countMode ? <SimpleStock key={`all${version}`} all onOut={product => setOut({ product })} q={q} category={category} onCount={n => setAllCount(n)} /> : (
       <div className="table-wrap">
         <table className="data-table">
           <thead>
@@ -199,7 +220,7 @@ export default function Inventory() {
               <th title="לפי מה ששולם בתעודות הקליטה, לפני מע״מ ואחרי הנחת ספק">עלות ליחידה</th>
               <th title="עלות כל היחידות שעל המדף (כולל השמורות להזמנות)">שווי בעלות</th>
               <SortTh k="status" sort={sort} onSort={onSort}>מצב</SortTh>
-              {countMode && <th>ספירה בפועל</th>}
+              {countMode ? <th>ספירה בפועל</th> : <th></th>}
             </tr>
             {/* שורת סיכום מעל כל עמודה — לפי מה שמוצג */}
             <tr className="totals-row">
@@ -214,7 +235,7 @@ export default function Inventory() {
               <td></td>
               <td>₪{num(Math.round(shown.filter(r => r.physical > 0).reduce((a, r) => a + r.shelf_cost, 0)))}</td>
               <td></td>
-              {countMode && <td></td>}
+              <td></td>
             </tr>
           </thead>
           <tbody>
@@ -239,6 +260,7 @@ export default function Inventory() {
                   <td>{r.physical > 0 && r.shelf_unit_cost ? `₪${num(Math.round(r.shelf_unit_cost * 100) / 100)}` : '—'}</td>
                   <td>{r.physical > 0 ? `₪${num(Math.round(r.shelf_cost))}` : '—'}</td>
                   <td><span className={s.cls}>{s.text}</span></td>
+                  {!countMode && <td onClick={e => e.stopPropagation()}>{r.stock > 0 && <button type="button" className="cmp-tool" title="פחת, קד״מ, נלקח בעלות או סיטונאות" onClick={() => setOut({ product: { product_id: r.id, name: r.name, sku: r.sku || '', stock: r.stock } })}>הוצאה מהמלאי</button>}</td>}
                   {countMode && <td><input type="number" min="0" style={{ width: 90 }} placeholder={String(r.physical)} value={counts[r.id] ?? ''} onChange={e => setCounts(c => ({ ...c, [r.id]: e.target.value }))} /></td>}
                 </tr>
               )
@@ -251,6 +273,7 @@ export default function Inventory() {
         מלאי נוכחי = מלאי פתיחה + מה שנקלט בתעודות שסופקו − הזמנות שנקבע להן סטטוס טיפול (נקלט ובטיפול / חריטה-אריזה / יצא למשלוח / הגיע ללקוח) או שהושלמו באתר. הזמנה בלי סטטוס טיפול לא מורידה מהמלאי; חוסר מחושב מולה במסך "השלמת מוצרים". "נמכר (סה״כ הזמנות)" סופר את כל ההזמנות שבטיפול/הושלמו. לחיצה על שורה = ספירת מלאי.
       </p>
 
+      {out && <StockOut product={out.product || null} buyers={buyers} onClose={() => setOut(null)} onSaved={() => { changed(); setVersion(v => v + 1) }} />}
       {counting && <CountModal row={counting} onCancel={() => setCounting(null)} onSave={saveCount} />}
     </div>
   )

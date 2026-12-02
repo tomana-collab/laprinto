@@ -5,10 +5,10 @@ import { useAuth } from '../contexts/AuthContext'
 import { NOTIFICATIONS_CHANGED } from '../pages/Notifications'
 import Logo from './Logo'
 
-// הנה״ח: קליטת תעודות (כולל הוצאות כלליות), ספקים (חודש / פתוח / שולם) ומחשבון רווח
+// הנה״ח: קליטת תעודות (כולל הוצאות כלליות), ספקים (פרטים, יתרות, כרטסת ותשלומים) ומחשבון רווח
 const BOOK_GROUP = ['receipts', 'ledger', 'calculator']
 const STOCK_GROUP = ['inventory', 'products', 'competitors', 'restock']
-const DEV_GROUP = ['tasks', 'ideas', 'opportunities', 'trends', 'suppliers']
+const DEV_GROUP = ['tasks', 'ideas', 'opportunities', 'trends']
 
 export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
   const { user, signOut, signOutAllDevices } = useAuth()
@@ -44,7 +44,6 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     restock: { icon: '🧩', label: 'השלמת מוצרים' },
     receipts: { icon: '📥', label: 'קליטת תעודות' },
     ledger: { icon: '🏢', label: 'ספקים' },
-    suppliers: { icon: '📇', label: 'פרטי ספקים' }, // אנשי קשר ותנאים (המודול suppliers), כדי לא להתבלבל עם "ספקים" שבהנה״ח
     calculator: { icon: '🧮', label: 'מחשבון רווח' },
     shipments: { icon: '🚚', label: 'משלוחים' },
   }

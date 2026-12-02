@@ -929,3 +929,21 @@ button.sidebar-brand:active{ transform:scale(.97); }
 /* המלאי בתוך חלון המוצר */
 .stock-box{ display:flex; align-items:center; gap:10px; min-height:42px; }
 .stock-box > b{ font-size:22px; }
+
+/* הוצאה מהמלאי: בחירת סוג */
+.stockout-kinds{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:14px 0 10px; }
+.stockout-kinds button{ display:flex; flex-direction:column; align-items:center; gap:4px; padding:12px 6px; border:1px solid var(--line); border-radius:12px; background:var(--paper); color:var(--ink); font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+.stockout-kinds button span{ font-size:20px; }
+.stockout-kinds button:hover{ background:var(--hover-bg); }
+.stockout-kinds button.on{ border-color:var(--teal); background:var(--teal-soft); color:var(--teal); }
+@media (max-width:560px){ .stockout-kinds{ grid-template-columns:1fr 1fr; } }
+
+/* רישום תשלום לספק: רשימת התעודות הפתוחות */
+.pay-docs{ border:1px solid var(--line); border-radius:12px; max-height:230px; overflow-y:auto; }
+.pay-docs label{ display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); cursor:pointer; font-size:14px; }
+.pay-docs label:last-child{ border-bottom:0; }
+.pay-docs label:hover{ background:var(--hover-bg); }
+.pay-docs label > span{ flex:1; }
+.pay-docs small{ display:block; color:var(--ink-soft); }
+.pay-docs input{ width:auto; }
+.head-select{ font:inherit; font-size:13.5px; border:1px solid var(--line); border-radius:999px; padding:8px 14px; background:var(--paper); color:var(--ink); }

@@ -18,10 +18,11 @@ export const netCost = i => (Number(i.unit_cost) || 0) * (1 - (Number(i.discount
 export const receiptNet = r => (r.stock_receipt_items || []).reduce((a, i) => a + (Number(i.quantity) || 0) * netCost(i), 0)
 export const receiptGross = r => r2(withVat(receiptNet(r)))
 // כמה שולם וכמה נשאר פתוח (כולל מע״מ). תעודה שלא סומן לה תשלום: לא ידוע, ולכן 0 בשניהם
+// "שולם" בלי paid_amount = סומן ידנית, כל הסכום. עם paid_amount = שולם דרך דף הספקים (supplier_payments), הסכום בפועל
 export const isPaidAny = r => r.payment_status === 'שולם' || r.payment_status === 'שולם חלקית'
-export const paidOf = r => r.payment_status === 'שולם' ? receiptGross(r)
-  : r.payment_status === 'שולם חלקית' ? Math.min(receiptGross(r), Number(r.paid_amount) || 0) : 0
-export const owed = r => r.payment_status === 'לא שולם' || r.payment_status === 'שולם חלקית' ? r2(receiptGross(r) - paidOf(r)) : 0
+export const paidOf = r => r.payment_status === 'שולם' ? (r.paid_amount == null ? receiptGross(r) : Number(r.paid_amount))
+  : r.payment_status === 'שולם חלקית' ? Number(r.paid_amount) || 0 : 0
+export const owed = r => r.payment_status ? r2(receiptGross(r) - paidOf(r)) : 0
 
 // מה לשמור כשמשנים את מצב התשלום: תעודה שלא שולמה לא נשארת עם תאריך, אמצעי או משלם
 export function paymentPatch(r, status) {

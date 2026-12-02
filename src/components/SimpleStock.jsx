@@ -69,7 +69,7 @@ export async function loadSimpleStock() {
 }
 
 // all = חלון "כל המוצרים": כל מוצר שהייתה לו תנועה (נקלט / נמכר / פחת / ספירה), כולל מה שאזל או חסר
-export default function SimpleStock({ q = '', category = '', onCount, all = false }) {
+export default function SimpleStock({ q = '', category = '', onCount, onOut, all = false }) {
   const { openRecord } = useNav()
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
@@ -79,7 +79,7 @@ export default function SimpleStock({ q = '', category = '', onCount, all = fals
     try { setRows(await loadSimpleStock()); setError('') } catch (e) { setError(e.message); setRows([]) }
   }
   useEffect(() => { load() }, [])
-  useLiveReload(load, ['stock_receipts', 'stock_receipt_items', 'orders', 'products'])
+  useLiveReload(load, ['stock_receipts', 'stock_receipt_items', 'orders', 'products', 'stock_writeoffs'])
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -119,6 +119,7 @@ export default function SimpleStock({ q = '', category = '', onCount, all = fals
             {hasAdjust && <SortTh k="adjust" sort={sort} onSort={onSort} title="ההפרש שנשמר בספירת מלאי">תיקון ספירה</SortTh>}
             <SortTh k="sku" sort={sort} onSort={onSort}>מק״ט</SortTh>
             {all && <SortTh k="stock" sort={sort} onSort={onSort}>מצב</SortTh>}
+            <th></th>
           </tr>
           {/* שורת סיכום מעל כל עמודה — לפי מה שמוצג (קטגוריה / חיפוש) */}
           <tr className="totals-row">
@@ -132,9 +133,10 @@ export default function SimpleStock({ q = '', category = '', onCount, all = fals
             {hasAdjust && <td>{shown.reduce((a, r) => a + (r.adjust || 0), 0)}</td>}
             <td></td>
             {all && <td>{shown.filter(r => r.stock < 0).length ? <span className="neg">{shown.filter(r => r.stock < 0).length} חסרים</span> : ''}</td>}
+            <td></td>
           </tr></thead>
           <tbody>
-            {shown.length === 0 && <tr><td className="empty-col" colSpan={7 + (hasAdjust ? 1 : 0) + (hasWriteoff ? 1 : 0) + (all ? 1 : 0)}>אין מוצרים במלאי</td></tr>}
+            {shown.length === 0 && <tr><td className="empty-col" colSpan={8 + (hasAdjust ? 1 : 0) + (hasWriteoff ? 1 : 0) + (all ? 1 : 0)}>אין מוצרים במלאי</td></tr>}
             {sorted.map(r => (
               <tr key={r.sku} style={{ cursor: 'default' }}>
                 <td><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.name}</a></td>
@@ -147,6 +149,7 @@ export default function SimpleStock({ q = '', category = '', onCount, all = fals
                 {hasAdjust && <td>{r.adjust ? (r.adjust > 0 ? `+${r.adjust}` : r.adjust) : '—'}</td>}
                 <td>{r.sku}</td>
                 {all && <td><span className={statusOf(r).c}>{statusOf(r).t}</span></td>}
+                <td>{r.stock > 0 && <button type="button" className="cmp-tool" title="פחת, קד״מ, נלקח בעלות או סיטונאות" onClick={() => onOut(r)}>הוצאה מהמלאי</button>}</td>
               </tr>
             ))}
           </tbody>

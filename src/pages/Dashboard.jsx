@@ -114,9 +114,11 @@ export default function Dashboard() {
   const giveLines = periodSales.filter(l => isGiveaway(l) && !l.not_supplied)
   // עלות ללא מע״מ (מחיר הקנייה נשמר כולל מע״מ)
   const lineCostOf = l => unitCostAtSale(l) > 0 ? (unitCostAtSale(l) / (1 + VAT_RATE) + (Number(l.products?.extra_expenses) || 0)) * (Number(l.quantity) || 0) : null
-  const giveCost = giveLines.reduce((a, l) => a + (lineCostOf(l) || 0), 0)
-  const giveMissing = giveLines.filter(l => l.product_id && lineCostOf(l) === null).length
-  const giveUnits = giveLines.reduce((a, l) => a + (Number(l.quantity) || 0), 0)
+  // קד״מ שנרשם ישר מהמלאי, בלי הזמנה (stock_writeoffs; העלות נשמרת ללא מע״מ)
+  const periodPromo = writeoffs.filter(w => { const d = String(w.created_at || '').slice(0, 10); return w.kind === 'קד״מ' && d >= from && (!to || d < to) })
+  const giveCost = giveLines.reduce((a, l) => a + (lineCostOf(l) || 0), 0) + periodPromo.reduce((a, w) => a + Number(w.quantity) * Number(w.unit_cost), 0)
+  const giveMissing = giveLines.filter(l => l.product_id && lineCostOf(l) === null).length + periodPromo.filter(w => !(Number(w.unit_cost) > 0)).length
+  const giveUnits = giveLines.reduce((a, l) => a + (Number(l.quantity) || 0), 0) + periodPromo.reduce((a, w) => a + Number(w.quantity), 0)
   // פחת בתקופה: כמות × עלות ליחידה ברגע הרישום
   const periodAll = writeoffs.filter(w => { const d = String(w.created_at || '').slice(0, 10); return d >= from && (!to || d < to) })
   const periodWriteoffs = periodAll.filter(w => (w.kind || 'פחת') === 'פחת')

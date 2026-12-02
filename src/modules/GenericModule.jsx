@@ -428,6 +428,7 @@ export default function GenericModule({ config, focusId = null }) {
           onCancel={() => setEditing(null)}
           onSave={handleSave}
           onOrderChanged={reloadOpenOrder}
+          onStockChanged={load}
           onDelete={editing.id ? () => handleDelete(editing.id) : null}
         />
       )}
@@ -1111,7 +1112,7 @@ function ProductBreakdown({ form }) {
   )
 }
 
-export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged, title, error }) {
+export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged, onStockChanged, title, error }) {
   // שדות manualOnly (מסונכרנים מהאתר) לא ניתנים לעריכה בהזמנת אתר
   const fieldsFor = config.fields.filter(f => !(f.manualOnly && initial.wc_order_id))
   const [form, setForm] = useState(() => {
@@ -1165,7 +1166,7 @@ export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrder
             )}
           </div>
           {/* המלאי ליד שם המוצר */}
-          {config.isProduct && initial.id && fld.key === 'name' && <ProductStock product={initial} />}
+          {config.isProduct && initial.id && fld.key === 'name' && <ProductStock product={initial} onChanged={onStockChanged} />}
           </Fragment>
         ))}
         </div>

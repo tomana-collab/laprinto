@@ -7,6 +7,7 @@ import { formatDate, formatDateTime, ORDER_STATUS_LABELS } from '../lib/format'
 import { calcOrder, SHIPPING_COMPANIES, noVat, getShippingCost, expenseNoVat, expenseVat } from '../lib/pricing'
 import { supabase } from '../supabaseClient'
 import { loadSimpleStock } from '../components/SimpleStock'
+import { StockOutButton } from '../components/StockOut'
 
 const SHOWN_ORDER_STATUSES = ['processing', 'completed']
 const SHOWN_ORDER_LABELS = Object.fromEntries(SHOWN_ORDER_STATUSES.map(k => [k, ORDER_STATUS_LABELS[k]]))
@@ -208,7 +209,7 @@ export const MODULES = {
         </div>
       ) },
       { key: 'sku', label: 'מק"ט', render: row => row.sku || '—' },
-      { key: 'in_stock', label: 'במלאי', sortValue: (row, extra) => inStockOf(row, extra), render: (row, nav, extra) => { const n = inStockOf(row, extra); return n > 0 ? <b>{n}</b> : n < 0 ? <span className="neg" title="נמכר יותר ממה שנקלט">{n}</span> : '—' } },
+      { key: 'in_stock', label: 'במלאי', sortValue: (row, extra) => inStockOf(row, extra), render: (row, nav, extra, ui) => { const n = inStockOf(row, extra); return n > 0 ? <StockOutButton product={{ product_id: row.id, name: row.name, sku: row.sku || '', stock: n }} onSaved={ui?.reload} /> : n < 0 ? <span className="neg" title="נמכר יותר ממה שנקלט">{n}</span> : '—' } },
       { key: 'subcategory', label: 'תת-קטגוריה', render: row => row.subcategory || '—' },
       { key: 'supplier', label: 'ספק', render: row => row.suppliers?.name || '—', sortValue: row => row.suppliers?.name || null },
       {
