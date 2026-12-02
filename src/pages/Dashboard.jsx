@@ -252,7 +252,7 @@ export default function Dashboard() {
         <h3 className="dash-subhead">הכנסות · הוצאות · רווח</h3>
         <div className="summary-row">
           <div className="summary-card"><span>הכנסות ללא מע״מ: מכירות באתר {ils(ordersIncome)}{takenPaid ? ` + נלקח בעלות ${ils(takenPaid)}` : ' + נלקח בעלות ₪0'} + סיטונאות {ils(wholesaleSales)}</span><b className="pos">{ils(periodIncome)}</b></div>
-          <div className="summary-card"><span>הוצאות ללא מע״מ: קליטת תעודות {ils(receiptsNoVat)}{periodReturns ? ` − החזרות לספקים ${ils(periodReturns)}` : ''} + הוצאות כלליות {ils(generalNoVat)}</span><b className="neg">−{ils(periodExpenses + generalNoVat)}</b></div>
+          <div className="summary-card"><span>הוצאות ללא מע״מ: קליטת תעודות {ils(receiptsNoVat)}{periodReturns ? ` − החזרות לספקים ${ils(periodReturns)}` : ''} + הוצאות כלליות {ils(generalNoVat)}</span>{periodExpenses + generalNoVat < 0 ? <b className="pos">זיכוי {ils(-(periodExpenses + generalNoVat))}</b> : <b className="neg">−{ils(periodExpenses + generalNoVat)}</b>}</div>
           <div className="summary-card"><span>רווח ללא מע״מ: הכנסות פחות הוצאות</span><b className={periodBalance >= 0 ? 'pos' : 'neg'}>{ils(periodBalance)} <small>ללא מע״מ</small></b></div>
           <div className="summary-card"><span>מע״מ לתשלום: מע״מ על המכירות {ils(vatOnSales)} (הזמנות {ils(vatOnOrders)} · סיטונאות {ils(vatOnWholesale)}) פחות מע״מ על ההוצאות {ils(vatOnExpenses)} (תעודות{periodReturns ? ' אחרי החזרות' : ''} {ils(vatOnReceipts)} · הוצאות כלליות {ils(generalVat)})</span><b className={vatToPay > 0 ? 'neg' : 'pos'}>{vatToPay >= 0 ? ils(vatToPay) : `החזר ${ils(-vatToPay)}`}</b></div>
         </div>

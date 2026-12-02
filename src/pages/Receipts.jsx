@@ -295,7 +295,7 @@ export default function Receipts({ focusId }) {
       </div>
 
       <div className="summary-row wide">
-        <div className="summary-card"><span>סה״כ {monthName}{back.length ? ' אחרי החזרות' : ''} · לפני מע״מ {money(netAll)} · מע״מ {money(grossAll - netAll)}</span><b>{money(grossAll)}</b></div>
+        <div className="summary-card"><span>סה״כ {monthName}{back.length ? ' אחרי החזרות' : ''} · לפני מע״מ {money(Math.abs(netAll))} · מע״מ {money(Math.abs(grossAll - netAll))}</span><b className={grossAll < -0.005 ? 'pos' : undefined}>{grossAll < -0.005 ? `זיכוי ${money(-grossAll)}` : money(grossAll)}</b></div>
         {type === 'all' && hasExp && <div className="summary-card"><span>סחורה {money(sum(goods, i => i.gross))} ({goods.length}) · הוצאות כלליות ({general.length})</span><b>{money(sum(general, i => i.gross))}</b></div>}
         {back.length > 0 && <div className="summary-card"><span>הוחזר לספקים ({back.length}) · יורד מהסה״כ</span><b className="pos">−{money(backGross)}</b></div>}
         <div className="summary-card"><span>פתוח ב{month ? monthName : 'כל החודשים'} · {openHere.length} תעודות</span><b className={openHere.length ? 'neg' : 'pos'}>{money(sum(openHere, i => i.owed))}</b></div>
