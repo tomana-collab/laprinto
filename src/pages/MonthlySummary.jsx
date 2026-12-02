@@ -4,6 +4,8 @@ import { useLiveReload } from '../lib/useLive'
 import { FINANCE_START, formatDate } from '../lib/format'
 import { periodFinance, monthList } from '../lib/finance'
 import ExportButtons from '../components/ExportButtons'
+import { buildSuppliers } from '../lib/suppliers'
+import { SUPPLIER_RETURN, VAT_RATE } from '../lib/pricing'
 
 // הנה״ח → סיכומים חודשיים: כל הנתונים הכספיים בטבלה אחת, חודש בכל עמודה ועמודת סה״כ מתחילת המעקב.
 // הכול ללא מע״מ אלא אם כתוב אחרת, ובאותם כללים של הדשבורד (src/lib/finance.js)
