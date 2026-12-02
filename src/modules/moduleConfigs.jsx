@@ -11,7 +11,8 @@ import { StockOutButton } from '../components/StockOut'
 
 const SHOWN_ORDER_STATUSES = ['processing', 'completed']
 const SHOWN_ORDER_LABELS = Object.fromEntries(SHOWN_ORDER_STATUSES.map(k => [k, ORDER_STATUS_LABELS[k]]))
-const HANDLING_STATUSES = ['נקלט ובטיפול', 'בוצעה חריטה / אריזה', 'יצא למשלוח', 'הגיע ללקוח']
+// "בוצעה חריטה / אריזה" הוסר: הסימון נעשה פר מוצר (כפתור המוכן בשורת המוצר)
+const HANDLING_STATUSES = ['נקלט ובטיפול', 'יצא למשלוח', 'הגיע ללקוח']
 
 // הזמנה עם כמה מוצרים: בטבלה מוצגת שורה אחת בלבד (המוצר הראשון + "+N"), כדי שהשורות לא יתארכו.
 // ריחוף מציג את כל המוצרים, ולחיצה על השורה פותחת את ההזמנה המלאה (שם כל הפריטים מופיעים בטבלה).
@@ -352,8 +353,6 @@ export const MODULES = {
       { key: 'is_promo', label: '🎁 קד״מ — ללא חיוב (יורד מהמלאי, העלות נספרת ברווח)', type: 'checkbox', manualOnly: true },
       { key: 'price', label: 'מחיר ליחידה (₪) — ריק = המחיר באתר', type: 'number', manualOnly: true },
       { key: 'handling_status', label: 'סטטוס טיפול', type: 'select', options: ['', ...HANDLING_STATUSES] },
-      // שיטת משלוח: שינוי כאן נשמר ב-CRM בלבד (לא נשלח לאתר), ולא נדרס בסנכרון הבא (manual_fields). משפיע על עלות המשלוח ברווח
-      { key: 'shipping_method', label: 'שיטת משלוח (שינוי ב-CRM בלבד, לא באתר)', type: 'select', options: ['', ...SHIPPING_METHODS] },
       // חברת משלוחים (ב-CRM בלבד): קובעת את עלות המשלוח ברווח — פרדי / הובלות / אנחנו (המחירים בהגדרות)
       { key: 'shipping_company', label: 'חברת משלוחים (קובעת את עלות המשלוח ברווח)', type: 'select', options: ['', ...SHIPPING_COMPANIES.map(c => c.label)] },
       { key: 'notes', label: 'הערות פנימיות', type: 'textarea' },
