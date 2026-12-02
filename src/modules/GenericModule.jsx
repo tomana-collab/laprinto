@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
-import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expenseVat, expensesInRange } from '../lib/pricing'
+import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expensesInRange } from '../lib/pricing'
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
@@ -11,6 +11,56 @@ import { isCountedOrder, ORDER_STATUS_LABELS, FINANCE_START, formatDate, formatD
 import { useNav } from '../contexts/NavContext'
 import { useLiveReload } from '../lib/useLive'
 import { wpOrderEditUrl, wpProductEditUrl } from '../lib/site'
+
+// שדות manualOnly (מסונכרנים מהאתר) לא ניתנים לעריכה בהזמנת אתר
+const editableFields = (config, rec) => config.fields.filter(f => !(f.manualOnly && rec?.wc_order_id))
+
+export function emptyForm(config) {
+  const f = {}
+  config.fields.forEach(fld => { f[fld.key] = fld.default || '' })
+  return f
+}
+
+// שמירת רשומה (חדשה או קיימת) לפי הגדרות המודול. מחזיר הודעת שגיאה או null. משמש גם את ההוצאות שבקליטת תעודות
+export async function saveRecord(config, editing, form, email) {
+  const payload = { ...form }
+  const fields = editableFields(config, editing)
+  fields.forEach(fld => {
+    if (fld.type === 'number') payload[fld.key] = payload[fld.key] === '' ? 0 : Number(payload[fld.key])
+    if (fld.type === 'date' && payload[fld.key] === '') payload[fld.key] = null
+    if (fld.type === 'file' && payload[fld.key] === '') payload[fld.key] = null
+    if (fld.type === 'checkbox') payload[fld.key] = !!payload[fld.key]
+    if (fld.type === 'relation' && payload[fld.key] === '') payload[fld.key] = null
+  })
+
+  for (const fld of fields) {
+    if (fld.type === 'file' && payload[fld.key] instanceof File) {
+      const file = payload[fld.key]
+      // ל-Storage מותרים רק תווי ASCII ב-key, אז שם הקובץ המקורי (שיכול לכלול עברית) לא
+      // נכנס לנתיב — רק הסיומת שלו, כדי למנוע "Invalid key" בהעלאות עם שם עברי/מיוחד
+      const extMatch = file.name.match(/\.([a-zA-Z0-9]+)$/)
+      const ext = extMatch ? `.${extMatch[1]}` : ''
+      const path = `${config.table}/${fld.key}/${crypto.randomUUID()}${ext}`
+      const { error: upErr } = await supabase.storage.from('attachments').upload(path, file)
+      if (upErr) return upErr.message
+      payload[fld.key] = path
+    }
+  }
+
+  if (editing?.id) {
+    // הזמנה מאוחדת: העדכון חל על כל שורות הפריט שלה
+    const { error } = await supabase.from(config.table).update(payload).in('id', editing.line_ids || [editing.id])
+    return error?.message || null
+  }
+  payload.created_by = email || ''
+  if (config.beforeInsert) {
+    const msg = await config.beforeInsert(payload)
+    if (msg) return msg
+  }
+  if (config.statusField && !payload[config.statusField]) payload[config.statusField] = config.statusOptions[0]
+  const { error } = await supabase.from(config.table).insert(payload)
+  return error?.message || null
+}
 
 export default function GenericModule({ config, focusId = null }) {
   const { user } = useAuth()
@@ -67,56 +117,9 @@ export default function GenericModule({ config, focusId = null }) {
     if (row) setEditing(row)
   }, [focusId, rows === null])
 
-  // שדות manualOnly (מסונכרנים מהאתר) לא ניתנים לעריכה בהזמנת אתר
-  const fieldsFor = rec => config.fields.filter(f => !(f.manualOnly && rec?.wc_order_id))
-
-  function emptyForm() {
-    const f = {}
-    config.fields.forEach(fld => { f[fld.key] = fld.default || '' })
-    return f
-  }
-
   async function handleSave(form) {
-    const payload = { ...form }
-    fieldsFor(editing).forEach(fld => {
-      if (fld.type === 'number') payload[fld.key] = payload[fld.key] === '' ? 0 : Number(payload[fld.key])
-      if (fld.type === 'date' && payload[fld.key] === '') payload[fld.key] = null
-      if (fld.type === 'file' && payload[fld.key] === '') payload[fld.key] = null
-      if (fld.type === 'checkbox') payload[fld.key] = !!payload[fld.key]
-      if (fld.type === 'relation' && payload[fld.key] === '') payload[fld.key] = null
-    })
-
-    for (const fld of fieldsFor(editing)) {
-      if (fld.type === 'file' && payload[fld.key] instanceof File) {
-        const file = payload[fld.key]
-        // ל-Storage מותרים רק תווי ASCII ב-key, אז שם הקובץ המקורי (שיכול לכלול עברית) לא
-        // נכנס לנתיב — רק הסיומת שלו, כדי למנוע "Invalid key" בהעלאות עם שם עברי/מיוחד
-        const extMatch = file.name.match(/\.([a-zA-Z0-9]+)$/)
-        const ext = extMatch ? `.${extMatch[1]}` : ''
-        const path = `${config.table}/${fld.key}/${crypto.randomUUID()}${ext}`
-        const { error: upErr } = await supabase.storage.from('attachments').upload(path, file)
-        if (upErr) { setError(upErr.message); return }
-        payload[fld.key] = path
-      }
-    }
-
-    if (editing && editing.id) {
-      // הזמנה מאוחדת: העדכון חל על כל שורות הפריט שלה
-      const ids = editing.line_ids || [editing.id]
-      const { error } = await supabase.from(config.table).update(payload).in('id', ids)
-      if (error) { setError(error.message); return }
-    } else {
-      payload.created_by = user?.email || ''
-      if (config.beforeInsert) {
-        const msg = await config.beforeInsert(payload)
-        if (msg) { setError(msg); return }
-      }
-      if (config.statusField && !payload[config.statusField]) {
-        payload[config.statusField] = config.statusOptions[0]
-      }
-      const { error } = await supabase.from(config.table).insert(payload)
-      if (error) { setError(error.message); return }
-    }
+    const msg = await saveRecord(config, editing, form, user?.email)
+    if (msg) { setError(msg); return }
     setEditing(null)
     load()
   }
@@ -287,7 +290,7 @@ export default function GenericModule({ config, focusId = null }) {
               {syncing ? 'מסנכרן...' : (config.syncButtonLabel || '↻ סנכרן מהאתר')}
             </button>
           )}
-          <button className="btn-add" onClick={() => setEditing(emptyForm())}>+ חדש</button>
+          <button className="btn-add" onClick={() => setEditing(emptyForm(config))}>+ חדש</button>
         </div>
       </div>
 
@@ -296,8 +299,6 @@ export default function GenericModule({ config, focusId = null }) {
       {error && <div className="err-inline">{error}</div>}
 
       {config.isProduct && <ProductsSummary rows={viewRows} />}
-      {config.isExpense && <ExpensesSummary rows={viewRows} />}
-      {config.isExpense && <PaidBySummary rows={viewRows} />}
       {config.isOrder && <OrdersSummary rows={viewRows} />}
 
       {config.statusField && (
@@ -446,23 +447,6 @@ function ProductsSummary({ rows }) {
   )
 }
 
-function ExpensesSummary({ rows }) {
-  const total = rows.reduce((a, r) => a + (r.amount || 0), 0)
-  const paid = rows.filter(r => r.status === 'שולם').reduce((a, r) => a + (r.amount || 0), 0)
-  const pending = total - paid
-  const noVatTotal = rows.reduce((a, r) => a + expenseNoVat(r), 0)
-  const vatTotal = rows.reduce((a, r) => a + expenseVat(r), 0)
-  return (
-    <div className="summary-row">
-      <div className="summary-card"><span>סה"כ הוצאות (כולל מע״מ)</span><b>₪{total.toFixed(0)}</b></div>
-      <div className="summary-card"><span>סה"כ הוצאות ללא מע״מ (נספר ברווח)</span><b>₪{noVatTotal.toFixed(0)}</b></div>
-      <div className="summary-card"><span>מע״מ לקיזוז (מקטין את המע״מ לתשלום)</span><b className="pos">₪{vatTotal.toFixed(0)}</b></div>
-      <div className="summary-card"><span>שולם</span><b className="pos">₪{paid.toFixed(0)}</b></div>
-      <div className="summary-card"><span>ממתין לתשלום</span><b className="neg">₪{pending.toFixed(0)}</b></div>
-    </div>
-  )
-}
-
 function OrdersSummary({ rows: allRows }) {
   // ביטולים/החזרים/ממתינות לתשלום לא נספרים כמכירה; הסיכום נספר מ-FINANCE_START ואילך
   const rows = allRows.filter(isCountedOrder).filter(r => String(r.order_date || r.created_at || '').slice(0, 10) >= FINANCE_START)
@@ -499,34 +483,6 @@ function OrdersSummary({ rows: allRows }) {
         <span>רווח ממכירות{unknownCount > 0 ? ` (${unknownCount} הזמנות בלי עלות)` : ''}{estimatedShip > 0 ? ` · ${estimatedShip} הזמנות עם משלוח לפי ממוצע (לא נבחרה חברת שליחויות)` : ''}</span>
         <b className={totalProfit >= 0 ? 'pos' : 'neg'}>₪{totalProfit.toFixed(0)} <small>ללא מע״מ</small></b>
       </div>
-    </div>
-  )
-}
-
-function PaidBySummary({ rows }) {
-  const totals = {}
-  for (const r of rows) {
-    const name = r.team_members?.full_name || 'לא צוין'
-    totals[name] = (totals[name] || 0) + (r.amount || 0)
-  }
-  const entries = Object.entries(totals).sort((a, b) => b[1] - a[1])
-  if (entries.length === 0) return null
-
-  return (
-    <div className="table-wrap paid-by-summary">
-      <table className="data-table">
-        <thead>
-          <tr><th>מי שילם</th><th>סה"כ ששילם</th></tr>
-        </thead>
-        <tbody>
-          {entries.map(([name, total]) => (
-            <tr key={name}>
-              <td>{name}</td>
-              <td>₪{total.toFixed(0)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   )
 }
@@ -1155,7 +1111,7 @@ function ProductBreakdown({ form }) {
   )
 }
 
-function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged }) {
+export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged, title, error }) {
   // שדות manualOnly (מסונכרנים מהאתר) לא ניתנים לעריכה בהזמנת אתר
   const fieldsFor = config.fields.filter(f => !(f.manualOnly && initial.wc_order_id))
   const [form, setForm] = useState(() => {
@@ -1169,7 +1125,8 @@ function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged
   return (
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onCancel() }}>
       <div className={`modal${config.modalWide ? ' wide' : ''}`}>
-        <h2>{initial.id ? (initial.order_number ? `הזמנה #${initial.order_number}` : 'עריכה') : `${config.label.slice(0, -1) || config.label} חדש`}</h2>
+        <h2>{title || (initial.id ? (initial.order_number ? `הזמנה #${initial.order_number}` : 'עריכה') : `${config.label.slice(0, -1) || config.label} חדש`)}</h2>
+        {error && <div className="err-inline">{error}</div>}
 
         {config.isOrder && initial.id && <OrderPanel order={initial} onChanged={onOrderChanged} />}
 

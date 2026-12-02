@@ -439,6 +439,21 @@ export const MODULES = {
               {row.has_engraving && '✒️ '}{liveCount(row) === 1 ? '1 מוצר' : `${liveCount(row)} מוצרים`} {ui?.expanded ? '▴' : '▾'}
             </button>,
       },
+      // רווח ללא מע״מ, מיד אחרי המוצר: מכירה + משלוח ששולם − עלות − עלות משלוח − עמלה, הכל ללא מע״מ
+      {
+        key: 'profit',
+        label: 'רווח (ללא מע״מ)',
+        // ברשימה רק רווח ללא מע״מ (בלי עמודות מכירה ועלות, כדי שלא תהיה גלילה לצד). הפירוט במעבר עכבר ובתוך ההזמנה
+        sortValue: row => calcOrder(row).profit ?? -Infinity,
+        render: row => {
+          const { profit, saleNoVat, shippingNoVat, shipCost, shipEstimated, fee, cost, missing, giveCost, promoOnly } = calcOrder(row)
+          // הזמנת קד"מ: לא חלק מהרווח. העלות שלה נספרת ב"פחת וקד״מ" בדשבורד
+          if (promoOnly) return <span className="sup-stock" title={`קד״מ: לא נספר ברווח. עלות ₪${giveCost} נספרת בפחת וקד״מ`}>🎁 קד״מ</span>
+          return profit === null
+            ? <span title={`חסרה עלות: ${missing.join(', ')}`}>—</span>
+            : <span className={profit >= 0 ? 'pos' : 'neg'} title={`הכל ללא מע״מ: מכירה ₪${saleNoVat} − עלות ₪${cost}${shippingNoVat ? ` + משלוח ששולם ₪${shippingNoVat}` : ''} − עלות משלוח ₪${shipCost}${shipEstimated ? ` (ממוצע, לא נבחרה חברת שליחויות)` : ''} − עמלת סליקה ₪${fee}${giveCost ? ` · מתנה / קד״מ ₪${giveCost} (נספר בפחת וקד״מ, לא כאן)` : ''}`}>₪{profit}{shipEstimated ? '*' : ''}</span>
+        },
+      },
       {
         // מספר המוצרים (שורות פריט) בהזמנה; בסוגריים סך היחידות אם יש כמות גדולה מ-1
         key: 'items_count',
@@ -466,25 +481,7 @@ export const MODULES = {
           return short ? <span className="neg" title="מוצרים בהזמנה שאין להם מלאי">חסר ב-{short}</span> : <span className="pos">✓ במלאי</span>
         },
       },
-      { key: 'engraving', label: 'חריטה אישית', sortValue: row => row.has_engraving ? 1 : 0, render: row => row.has_engraving ? <span title={engravingText(row.engraving)}>✒️ יש</span> : '—' },
       { key: 'handling_status', label: 'סטטוס טיפול', render: row => row.handling_status || '—' },
-      // הערות פנימיות: ברשימה רק יש / אין. את ההערה עצמה רואים בתוך ההזמנה
-      { key: 'notes', label: 'הערות פנימיות', sortValue: row => row.notes?.trim() ? 1 : 0, render: row => row.notes?.trim() ? '📝 יש' : '—' },
-      // רווח ללא מע״מ בסוף: מכירה + משלוח ששולם − עלות − עלות משלוח − עמלה, הכל ללא מע״מ
-      {
-        key: 'profit',
-        label: 'רווח (ללא מע״מ)',
-        // ברשימה רק רווח ללא מע״מ (בלי עמודות מכירה ועלות, כדי שלא תהיה גלילה לצד). הפירוט במעבר עכבר ובתוך ההזמנה
-        sortValue: row => calcOrder(row).profit ?? -Infinity,
-        render: row => {
-          const { profit, saleNoVat, shippingNoVat, shipCost, shipEstimated, fee, cost, missing, giveCost, promoOnly } = calcOrder(row)
-          // הזמנת קד"מ: לא חלק מהרווח. העלות שלה נספרת ב"פחת וקד״מ" בדשבורד
-          if (promoOnly) return <span className="sup-stock" title={`קד״מ: לא נספר ברווח. עלות ₪${giveCost} נספרת בפחת וקד״מ`}>🎁 קד״מ</span>
-          return profit === null
-            ? <span title={`חסרה עלות: ${missing.join(', ')}`}>—</span>
-            : <span className={profit >= 0 ? 'pos' : 'neg'} title={`הכל ללא מע״מ: מכירה ₪${saleNoVat} − עלות ₪${cost}${shippingNoVat ? ` + משלוח ששולם ₪${shippingNoVat}` : ''} − עלות משלוח ₪${shipCost}${shipEstimated ? ` (ממוצע, לא נבחרה חברת שליחויות)` : ''} − עמלת סליקה ₪${fee}${giveCost ? ` · מתנה / קד״מ ₪${giveCost} (נספר בפחת וקד״מ, לא כאן)` : ''}`}>₪{profit}{shipEstimated ? '*' : ''}</span>
-        },
-      },
     ],
   },
 

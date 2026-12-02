@@ -29,6 +29,7 @@ function pageFromHash() {
   const path = window.location.pathname.replace(/^\/+|\/+$/g, '')
   if (path && isPage(path)) { window.history.replaceState(null, '', '/#/' + path); return path }
   const k = decodeURIComponent(window.location.hash.replace(/^#\/?/, ''))
+  if (k === 'expenses') return 'receipts' // ההוצאות הכלליות אוחדו לתוך קליטת תעודות
   return isPage(k) ? k : 'orders'
 }
 

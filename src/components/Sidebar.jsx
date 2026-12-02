@@ -5,8 +5,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { NOTIFICATIONS_CHANGED } from '../pages/Notifications'
 import Logo from './Logo'
 
-// הנה״ח: קליטת תעודות, ספקים (חודש / פתוח / שולם) והוצאות כלליות
-const BOOK_GROUP = ['receipts', 'ledger', 'expenses']
+// הנה״ח: קליטת תעודות (כולל הוצאות כלליות), ספקים (חודש / פתוח / שולם) ומחשבון רווח
+const BOOK_GROUP = ['receipts', 'ledger', 'calculator']
 const DEV_GROUP = ['tasks', 'ideas', 'opportunities', 'trends', 'suppliers']
 
 export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
@@ -48,7 +48,7 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     shipments: { icon: '🚚', label: 'משלוחים' },
   }
   // 'notifications' (הודעות מבדיקת מלאי הספק) הוסר מהתפריט: מלאי אצל הספק לא מוצג בפורטל
-  const ORDER = ['dashboard', 'orders', 'shipments', 'competitors', 'products', 'calculator', 'inventory', 'restock', 'book', 'dev']
+  const ORDER = ['dashboard', 'orders', 'shipments', 'competitors', 'products', 'inventory', 'restock', 'book', 'dev']
 
   const item = key => {
     if (key === 'book') return group('book', '📒', 'הנה״ח', BOOK_GROUP)
