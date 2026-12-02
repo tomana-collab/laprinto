@@ -332,18 +332,22 @@ export const MODULES = {
     modalWide: true,
     // מלאי קיים לכל מוצר, כדי להציג אותו ליד כל שורת הזמנה (מקושר לפי מק"ט כמו ב-view של המלאי, ואם אין — לפי המוצר)
     extraLoad: async supabase => {
-      const [{ data: prods }, { data: stock }, { data: merges }] = await Promise.all([
+      const [{ data: prods }, { data: stock }, { data: merges }, { data: logs }] = await Promise.all([
         supabase.from('products').select('id, sku, wc_product_id, wc_parent_id'),
         supabase.from('product_stock').select('product_id, stock'),
         supabase.from('product_merges').select('from_product_id, into_product_id'),
+        supabase.from('order_status_log').select('order_key, kind, changed_at').eq('kind', 'טיפול').order('changed_at', { ascending: false }).limit(5000),
       ])
+      // מתי עודכן לאחרונה סטטוס הטיפול של כל הזמנה (לעמודת הסטטוס)
+      const lastHandling = new Map()
+      for (const l of logs || []) if (!lastHandling.has(l.order_key)) lastHandling.set(l.order_key, l.changed_at)
       const merged = new Map((merges || []).map(m => [m.from_product_id, m.into_product_id])) // מוצר שאוחד למוצר אחר: המלאי מוצג של המוצר שאליו אוחד
       const byId = new Map((stock || []).map(r => [r.product_id, Number(r.stock) || 0]))
       const skuById = new Map((prods || []).map(p => [p.id, p.sku]))
       const parents = new Set((prods || []).map(p => p.wc_parent_id).filter(Boolean)) // מוצר ראשי של וריאציות לא משמש לחיפוש לפי מק"ט
       const bySku = new Map()
       for (const p of prods || []) if (p.sku && !parents.has(p.wc_product_id) && !merged.has(p.id) && !bySku.has(p.sku)) bySku.set(p.sku, byId.get(p.id) ?? 0)
-      return { byId, bySku, skuById, merged }
+      return { byId, bySku, skuById, merged, lastHandling }
     },
     fields: [
       // מוצר/מחיר/כמות מסונכרנים מהאתר — מוצגים לעריכה רק בהזמנה ידנית
@@ -355,6 +359,8 @@ export const MODULES = {
       { key: 'handling_status', label: 'סטטוס טיפול', type: 'select', options: ['', ...HANDLING_STATUSES] },
       // חברת משלוחים (ב-CRM בלבד): קובעת את עלות המשלוח ברווח — פרדי / הובלות / אנחנו (המחירים בהגדרות)
       { key: 'shipping_company', label: 'חברת משלוחים (קובעת את עלות המשלוח ברווח)', type: 'select', options: ['', ...SHIPPING_COMPANIES.map(c => c.label)] },
+      // תאריך מסירה ידני (ב-CRM בלבד): למשל מכינים היום והמשלוח יוצא מחר
+      { key: 'delivery_date', label: 'תאריך מסירה (ידני, ב-CRM בלבד)', type: 'date' },
       { key: 'notes', label: 'הערות פנימיות', type: 'textarea' },
     ],
     // total_amount מחושב אוטומטית ב-DB (generated column, כמו profit במוצרים)
@@ -374,7 +380,7 @@ export const MODULES = {
       else if (!(Number(payload.price) > 0)) payload.price = Number(p.price) || 0
       return null
     },
-    liveTables: ['orders', 'stock_receipts', 'stock_receipt_items', 'products'],
+    liveTables: ['orders', 'stock_receipts', 'stock_receipt_items', 'products', 'order_status_log'],
     expandRender: (row, nav, extra, ui) => row.lines.length > 1 ? <OrderDetail row={row} nav={nav} extra={extra} ui={ui} /> : null,
     // כפתור "סנכרן הזמנות מהאתר" — אותה Edge Function, target=orders
     syncFunction: 'sync-wc-products',
@@ -396,6 +402,8 @@ export const MODULES = {
       ] },
       { key: 'order_date', label: 'כל החודשים', type: 'month' },
       { key: 'handling_status', label: 'כל סטטוסי הטיפול', type: 'values' },
+      { key: 'shipping_company', label: 'כל חברות המשלוח', type: 'values' },
+      { key: 'delivery_date', type: 'hidden' }, // נבחר מהקוביות שמעל הטבלה (מסירה היום / מחר)
       { key: 'wc_status', label: 'סטטוס הזמנה', type: 'values', labels: SHOWN_ORDER_LABELS },
     ],
     // מספר הזמנה ופרטים מלאים — בתוך חלון העריכה בלבד
@@ -426,6 +434,15 @@ export const MODULES = {
               <option value="">{`— לא נבחר (ממוצע ₪${getShippingCost()})`}</option>
               {SHIPPING_COMPANIES.map(c => <option key={c.key} value={c.label}>{c.label}</option>)}
             </select>
+          )}
+          {!/איסוף/.test(row.shipping_method || '') && (
+            <input type="date" className="ship-date-input" value={row.delivery_date || ''} title="תאריך מסירה ידני (ב-CRM בלבד): למשל מכינים היום והמשלוח יוצא מחר"
+              onClick={e => e.stopPropagation()}
+              onChange={async e => {
+                const { error } = await supabase.from('orders').update({ delivery_date: e.target.value || null }).in('id', row.line_ids || [row.id])
+                if (error) ui?.setError?.(error.message)
+                ui?.reload?.()
+              }} />
           )}
         </div>
       ) },
@@ -485,7 +502,21 @@ export const MODULES = {
           return short ? <span className="neg" title="מוצרים בהזמנה שאין להם מלאי">חסר ב-{short}</span> : <span className="pos">✓ במלאי</span>
         },
       },
-      { key: 'handling_status', label: 'סטטוס טיפול', render: row => row.handling_status || '—' },
+      {
+        key: 'handling_status',
+        label: 'סטטוס טיפול',
+        // הסטטוס, מתי עודכן לאחרונה (מהלוג), וכמה מוצרים סומנו מוכנים / נחרטו
+        render: (row, nav, extra) => {
+          const last = extra?.lastHandling?.get(String(row.wc_order_id || row.id))
+          const live = row.lines.filter(l => !l.not_supplied)
+          const ready = live.filter(l => l.ready_at).length
+          return <>
+            <div>{row.handling_status || '—'}</div>
+            {row.handling_status && last && <div className="cmp-sub" title="מתי עודכן הסטטוס (הלוג המלא בתוך ההזמנה)">{formatDateTime(last)}</div>}
+            {live.length > 0 && ready > 0 && <div className={ready === live.length ? 'pos' : 'cmp-sub'} style={{ fontSize: 12 }}>{ready === live.length ? '✓ הכול מוכן' : `מוכן ${ready}/${live.length}`}</div>}
+          </>
+        },
+      },
     ],
   },
 

@@ -980,3 +980,17 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .modal-title-row .btn:disabled{ opacity:.35; cursor:default; }
 .modal-title-row .btn{ flex:none; width:auto; white-space:nowrap; padding:8px 14px; }
 .module-head{ padding-left:56px; } /* מקום לפעמון */
+
+/* לוג סטטוסים וקוביות סטטוס בהזמנות */
+.order-log{ margin:14px 0; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:var(--paper); }
+.order-log h4{ margin:0 0 8px; font-size:14px; }
+.order-log-row{ display:flex; gap:12px; align-items:baseline; padding:4px 0; border-bottom:1px dashed var(--line); font-size:13.5px; }
+.order-log-row:last-child{ border-bottom:none; }
+.order-log-when{ color:var(--ink-soft); min-width:130px; font-variant-numeric:tabular-nums; }
+.status-chips{ display:flex; flex-direction:column; gap:8px; margin:10px 0; }
+.status-chips > div{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.status-chip{ border:1px solid var(--line); background:var(--paper); color:var(--ink); border-radius:999px; padding:6px 14px; font-weight:600; font-size:13px; cursor:pointer; }
+.status-chip b{ margin-inline-start:4px; }
+.status-chip.on{ background:var(--violet); color:#fff; border-color:var(--violet); }
+.status-chip.warn{ border-color:var(--coral); }
+.data-table input.ship-date-input{ font-size:12px; padding:2px 4px; border-radius:6px; max-width:130px; }

@@ -8,6 +8,7 @@ import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
 import ProductStock from '../components/ProductStock'
 import ReadyButton from '../components/ReadyButton'
+import OrderLog from '../components/OrderLog'
 import { isCountedOrder, ORDER_STATUS_LABELS, FINANCE_START, formatDate, formatDateDots } from '../lib/format'
 import { useNav } from '../contexts/NavContext'
 import { useLiveReload } from '../lib/useLive'
@@ -217,6 +218,7 @@ export default function GenericModule({ config, focusId = null }) {
     const val = filterValues[f.key]
     if (!val) continue
     if (f.type === 'month') filtered = filtered.filter(r => (r[f.key] || '').startsWith(val))
+    else if (val === '__none') filtered = filtered.filter(r => !r[f.key])
     else filtered = filtered.filter(r => r[f.key] === val)
   }
 
@@ -303,6 +305,7 @@ export default function GenericModule({ config, focusId = null }) {
 
       {config.isProduct && <ProductsSummary rows={viewRows} />}
       {config.isOrder && <OrdersSummary rows={viewRows} />}
+      {config.isOrder && <OrderStatusChips rows={viewRows} config={config} filterValues={filterValues} setFilter={setFilter} />}
 
       {config.statusField && (
         <div className="status-filter">
@@ -1194,6 +1197,8 @@ export function EditModal({ config, initial, onPrev, onNext, onCancel, onSave, o
         ))}
         </div>
 
+        {config.isOrder && initial.id && <OrderLog order={initial} />}
+
         {config.isProduct && <ProductBreakdown form={form} />}
         {config.isProduct && initial.manual_fields?.length > 0 && <ManualFieldsNote product={initial} />}
         {config.isProduct && initial.id && <ProductOrders product={initial} />}
@@ -1205,6 +1210,34 @@ export function EditModal({ config, initial, onPrev, onNext, onCancel, onSave, o
           <button className="btn btn-ghost" onClick={onCancel}>ביטול</button>
           <button className="btn btn-primary" onClick={() => onSave(form)}>שמירה</button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+// קוביות סטטוסים במסך ההזמנות: סטטוס טיפול, חברת משלוחים ותאריך מסירה. לחיצה מסננת את הטבלה, לחיצה נוספת מבטלת
+function OrderStatusChips({ rows, config, filterValues, setFilter }) {
+  const statuses = config.fields.find(f => f.key === 'handling_status')?.options.filter(Boolean) || []
+  const open = rows.filter(r => r.wc_status === 'processing' || !r.wc_status)
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE') }
+  const chip = (key, value, label, count, tone) => {
+    const on = (filterValues[key] || '') === value
+    return <button key={key + value} type="button" className={`status-chip ${on ? 'on' : ''} ${tone || ''}`} onClick={() => setFilter(key, on ? '' : value)}>{label} <b>{count}</b></button>
+  }
+  const cnt = (key, v) => rows.filter(r => (v === '__none' ? !r[key] : r[key] === v)).length
+  const couriers = [...new Set(rows.map(r => r.shipping_company).filter(Boolean))]
+  const today = day(0), tomorrow = day(1)
+  return (
+    <div className="status-chips">
+      <div><span className="cmp-sub">סטטוס טיפול:</span>
+        {statuses.map(s => chip('handling_status', s, s, cnt('handling_status', s)))}
+        {chip('handling_status', '__none', 'בלי סטטוס', cnt('handling_status', '__none'), 'warn')}
+      </div>
+      <div><span className="cmp-sub">משלוחים:</span>
+        {couriers.map(c => chip('shipping_company', c, c, cnt('shipping_company', c)))}
+        {chip('delivery_date', today, '📅 מסירה היום', cnt('delivery_date', today))}
+        {chip('delivery_date', tomorrow, '📅 מסירה מחר', cnt('delivery_date', tomorrow))}
+        <span className="cmp-sub" title="הזמנות בטיפול שלא נבחרה להן חברה">בטיפול בלי חברה: <b>{open.filter(r => !r.shipping_company && !/איסוף/.test(r.shipping_method || '') && r.wc_status).length}</b></span>
       </div>
     </div>
   )
