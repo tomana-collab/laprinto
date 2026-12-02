@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
-import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expensesInRange, SUPPLIER_RETURN, returnsInRange, returnNet } from '../lib/pricing'
+import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expensesInRange, SUPPLIER_RETURN, returnsInRange, returnNet, WHOLESALE, calcWholesale, wholesaleDay } from '../lib/pricing'
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
@@ -454,6 +454,7 @@ function OrdersSummary({ rows: allRows }) {
   const rows = allRows.filter(isCountedOrder).filter(r => String(r.order_date || r.created_at || '').slice(0, 10) >= FINANCE_START)
   // הוצאות = קליטת תעודות ספק (ללא מע״מ) מאותו תאריך
   const [receipts, setReceipts] = useState(null)
+  const [sold, setSold] = useState(null) // מכירות לסיטונאות ומוצרים שנלקחו בעלות: נכנסים להכנסות ולרווח
   const [returns, setReturns] = useState(null) // סחורה שהוחזרה לספקים: יורדת מההוצאות
   const [general, setGeneral] = useState(null) // הוצאות כלליות (אדמין בלבד; לעובד — ריק)
   useEffect(() => {
@@ -461,6 +462,8 @@ function OrdersSummary({ rows: allRows }) {
       .then(({ data }) => setReceipts(data || []))
     supabase.from('expenses').select('amount, includes_vat, expense_date, created_at')
       .then(({ data }) => setGeneral(data || []))
+    supabase.from('stock_writeoffs').select('kind, quantity, unit_cost, unit_price, sold_date, created_at, products(cost_with_vat)').in('kind', [WHOLESALE, 'נלקח בעלות'])
+      .then(({ data }) => setSold(data || []))
     supabase.from('stock_writeoffs').select('kind, quantity, unit_price, sold_date').eq('kind', SUPPLIER_RETURN)
       .then(({ data }) => setReturns(data || []))
   }, [])
@@ -475,18 +478,26 @@ function OrdersSummary({ rows: allRows }) {
   const totalProfit = known.reduce((a, l) => a + l.profit, 0)
   const unknownCount = lines.length - known.length
   const totalDiscount = lines.reduce((a, l) => a + l.discount, 0)
-  const balance = expenses === null ? null : totalRevenue - expenses
+  // סיטונאות ומוצרים שנלקחו בעלות (מ-FINANCE_START, לפי תאריך המכירה / הרישום): התשלום נספר בהכנסות וההפרש מהעלות ברווח
+  const extra = (sold || []).filter(w => (w.kind === WHOLESALE ? wholesaleDay(w) : String(w.created_at).slice(0, 10)) >= FINANCE_START)
+    .map(w => ({ kind: w.kind, units: Number(w.quantity) || 0, ...calcWholesale(w.kind === WHOLESALE ? w : { ...w, unit_price: w.unit_price ?? w.unit_cost }) }))
+  const wh = extra.filter(x => x.kind === WHOLESALE), tk = extra.filter(x => x.kind !== WHOLESALE)
+  const sumOf = (list, f) => list.reduce((a, x) => a + f(x), 0)
+  const wholesaleSales = sumOf(wh, x => x.sale), wholesaleProfit = sumOf(wh, x => x.profit || 0), takenPaid = sumOf(tk, x => x.sale), takenProfit = sumOf(tk, x => x.profit || 0)
+  const incomeAll = totalRevenue + wholesaleSales + takenPaid
+  const profitAll = totalProfit + wholesaleProfit + takenProfit
+  const balance = expenses === null || sold === null ? null : incomeAll - expenses
   return (
     <div className="summary-row">
       <div className="summary-card"><span>סה"כ הזמנות (מ-{formatDate(FINANCE_START)})</span><b>{rows.length}</b></div>
       <div className="summary-card"><span>סה"כ יחידות</span><b>{totalQuantity}</b></div>
-      <div className="summary-card"><span>סה"כ הכנסות ללא מע״מ (אחרי קופונים, כולל משלוח ששולם)</span><b className="pos">₪{totalRevenue.toFixed(0)}</b></div>
+      <div className="summary-card"><span>סה"כ הכנסות ללא מע״מ (אחרי קופונים, כולל משלוח ששולם{wholesaleSales ? ` + סיטונאות ₪${wholesaleSales.toFixed(0)}` : ''}{takenPaid ? ` + נלקח בעלות ₪${takenPaid.toFixed(0)}` : ''})</span><b className="pos">₪{incomeAll.toFixed(0)}</b></div>
       <div className="summary-card"><span>הוצאות ללא מע״מ (קליטת תעודות{returns?.length ? ' פחות החזרות לספקים' : ''} + הוצאות כלליות)</span><b className="neg">{expenses === null ? '...' : `₪${expenses.toFixed(0)}`}</b></div>
       <div className="summary-card"><span>הכנסות פחות הוצאות</span><b className={balance === null || balance >= 0 ? 'pos' : 'neg'}>{balance === null ? '...' : <>₪{balance.toFixed(0)} <small>ללא מע״מ</small></>}</b></div>
       {totalDiscount > 0 && <div className="summary-card"><span>הנחות קופונים</span><b className="neg">−₪{totalDiscount.toFixed(0)}</b></div>}
       <div className="summary-card">
-        <span>רווח ממכירות{unknownCount > 0 ? ` (${unknownCount} הזמנות בלי עלות)` : ''}{estimatedShip > 0 ? ` · ${estimatedShip} הזמנות עם משלוח לפי ממוצע (לא נבחרה חברת שליחויות)` : ''}</span>
-        <b className={totalProfit >= 0 ? 'pos' : 'neg'}>₪{totalProfit.toFixed(0)} <small>ללא מע״מ</small></b>
+        <span>רווח ממכירות{unknownCount > 0 ? ` (${unknownCount} הזמנות בלי עלות)` : ''}{estimatedShip > 0 ? ` · ${estimatedShip} הזמנות עם משלוח לפי ממוצע (לא נבחרה חברת שליחויות)` : ''} · הזמנות ₪{totalProfit.toFixed(0)}{wh.length ? ` + סיטונאות ₪${wholesaleProfit.toFixed(0)}` : ''}{tk.length ? ` + נלקח בעלות ₪${takenProfit.toFixed(0)}` : ''}</span>
+        <b className={profitAll >= 0 ? 'pos' : 'neg'}>₪{profitAll.toFixed(0)} <small>ללא מע״מ</small></b>
       </div>
     </div>
   )
