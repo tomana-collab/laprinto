@@ -929,4 +929,3 @@ button.sidebar-brand:active{ transform:scale(.97); }
 /* המלאי בתוך חלון המוצר */
 .stock-box{ display:flex; align-items:center; gap:10px; min-height:42px; }
 .stock-box > b{ font-size:22px; }
-.stock-box > input{ max-width:110px; }
