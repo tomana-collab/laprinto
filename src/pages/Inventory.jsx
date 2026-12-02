@@ -8,6 +8,7 @@ import { buildLots, shelfCost, openingForCount } from '../lib/stockValue'
 import LiveStatus from '../components/LiveStatus'
 import SimpleStock from '../components/SimpleStock'
 import Writeoffs from '../components/Writeoffs'
+import SupplierReturns from '../components/SupplierReturns'
 import Wholesale from '../components/Wholesale'
 import Promos, { loadPromos } from '../components/Promos'
 import StockOut from '../components/StockOut'
@@ -38,6 +39,7 @@ export default function Inventory() {
   const [writeoffUnits, setWriteoffUnits] = useState(null) // יחידות שנרשמו כפחת
   const [takenUnits, setTakenUnits] = useState(null) // יחידות שנלקחו בעלות
   const [wholesaleUnits, setWholesaleUnits] = useState(null) // יחידות שנמכרו לסיטונאות
+  const [returnUnits, setReturnUnits] = useState(null) // יחידות שהוחזרו לספק
   const [promoUnits, setPromoUnits] = useState(null) // יחידות שניתנו כקד״מ
   const [out, setOut] = useState(null) // הוצאה מהמלאי: { product } או {} = בוחרים מוצר בחלון
   const [version, setVersion] = useState(0) // מתקדם אחרי הוצאה, כדי שהרשימות ייטענו מחדש
@@ -92,7 +94,7 @@ export default function Inventory() {
     const [w, promos] = await Promise.all([supabase.from('stock_writeoffs').select('kind, quantity, sold_to'), loadPromos().catch(() => null)])
     const units = list => (list || []).reduce((a, x) => a + Number(x.quantity), 0)
     if (!w.error) {
-      setWriteoffUnits(units(w.data.filter(x => x.kind === 'פחת'))); setTakenUnits(units(w.data.filter(x => x.kind === 'נלקח בעלות'))); setWholesaleUnits(units(w.data.filter(x => x.kind === 'נמכר לסיטונאות')))
+      setWriteoffUnits(units(w.data.filter(x => x.kind === 'פחת'))); setTakenUnits(units(w.data.filter(x => x.kind === 'נלקח בעלות'))); setWholesaleUnits(units(w.data.filter(x => x.kind === 'נמכר לסיטונאות'))); setReturnUnits(units(w.data.filter(x => x.kind === 'הוחזר לספק')))
       setBuyers([...new Set(w.data.filter(x => x.kind === 'נמכר לסיטונאות').map(x => x.sold_to).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he')))
     }
     if (promos) setPromoUnits(promos.reduce((a, r) => a + r.qty, 0))
@@ -134,6 +136,7 @@ export default function Inventory() {
     { key: 'promo', label: 'קד״מ', test: () => false },
     { key: 'taken', label: 'נלקח בעלות', test: () => false },
     { key: 'wholesale', label: 'נמכר לסיטונאות', test: () => false },
+    { key: 'returns', label: 'הוחזר לספק', test: () => false },
   ]
   // קטגוריה וחיפוש חלים על הכול, כך שגם המספרים על הכפתורים מתעדכנים
   const base = useMemo(() => (rows || []).filter(r => {
@@ -195,12 +198,13 @@ export default function Inventory() {
       <div className="status-filter">
         {FILTERS.map(f => (
           <button key={f.key} className={filter === f.key ? 'active' : ''} onClick={() => setFilter(f.key)}>
-            {f.label} <span style={{ opacity: 0.6 }}>({f.key === 'instock' && simpleCount !== null ? `${simpleCount} יח׳` : f.key === 'all' ? (allCount ?? '…') : f.key === 'writeoff' ? `${writeoffUnits ?? '…'} יח׳` : f.key === 'promo' ? `${promoUnits ?? '…'} יח׳` : f.key === 'taken' ? `${takenUnits ?? '…'} יח׳` : f.key === 'wholesale' ? `${wholesaleUnits ?? '…'} יח׳` : base.filter(f.test).length})</span>
+            {f.label} <span style={{ opacity: 0.6 }}>({f.key === 'instock' && simpleCount !== null ? `${simpleCount} יח׳` : f.key === 'all' ? (allCount ?? '…') : f.key === 'writeoff' ? `${writeoffUnits ?? '…'} יח׳` : f.key === 'promo' ? `${promoUnits ?? '…'} יח׳` : f.key === 'taken' ? `${takenUnits ?? '…'} יח׳` : f.key === 'wholesale' ? `${wholesaleUnits ?? '…'} יח׳` : f.key === 'returns' ? `${returnUnits ?? '…'} יח׳` : base.filter(f.test).length})</span>
           </button>
         ))}
       </div>
 
       {filter === 'writeoff' && !countMode ? <Writeoffs key="writeoff" onCount={setWriteoffUnits} onChanged={changed} /> : filter === 'taken' && !countMode ? <Writeoffs key="taken" kind="נלקח בעלות" onCount={setTakenUnits} onChanged={changed} />
+        : filter === 'returns' && !countMode ? <SupplierReturns q={q} onCount={setReturnUnits} onChanged={changed} />
         : filter === 'promo' && !countMode ? <Promos onCount={setPromoUnits} onChanged={changed} />
         : filter === 'wholesale' && !countMode ? <Wholesale onCount={setWholesaleUnits} onChanged={changed} /> : filter === 'instock' && !countMode ? <SimpleStock key={`in${version}`} onOut={product => setOut({ product })} q={q} category={category} onCount={(n, units) => setSimpleCount(units)} />
         : filter === 'all' && !countMode ? <SimpleStock key={`all${version}`} all onOut={product => setOut({ product })} q={q} category={category} onCount={n => setAllCount(n)} /> : (
@@ -260,7 +264,7 @@ export default function Inventory() {
                   <td>{r.physical > 0 && r.shelf_unit_cost ? `₪${num(Math.round(r.shelf_unit_cost * 100) / 100)}` : '—'}</td>
                   <td>{r.physical > 0 ? `₪${num(Math.round(r.shelf_cost))}` : '—'}</td>
                   <td><span className={s.cls}>{s.text}</span></td>
-                  {!countMode && <td onClick={e => e.stopPropagation()}>{r.stock > 0 && <button type="button" className="cmp-tool" title="פחת, קד״מ, נלקח בעלות או סיטונאות" onClick={() => setOut({ product: { product_id: r.id, name: r.name, sku: r.sku || '', stock: r.stock } })}>הוצאה מהמלאי</button>}</td>}
+                  {!countMode && <td onClick={e => e.stopPropagation()}>{r.stock > 0 && <button type="button" className="cmp-tool" title="פחת, קד״מ, נלקח בעלות, סיטונאות או החזרה לספק" onClick={() => setOut({ product: { product_id: r.id, name: r.name, sku: r.sku || '', stock: r.stock } })}>הוצאה מהמלאי</button>}</td>}
                   {countMode && <td><input type="number" min="0" style={{ width: 90 }} placeholder={String(r.physical)} value={counts[r.id] ?? ''} onChange={e => setCounts(c => ({ ...c, [r.id]: e.target.value }))} /></td>}
                 </tr>
               )

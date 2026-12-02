@@ -1,18 +1,18 @@
-import { receiptGross, receiptNet, paidOf } from './receipts'
-import { expenseNoVat } from './pricing'
+import { receiptGross, receiptNet, paidOf, returnCover } from './receipts'
+import { expenseNoVat, returnNet, returnGross } from './pricing'
 
 // דף הספקים: מה קנינו מכל ספק (תעודות סחורה והוצאות כלליות), מה שילמנו, וכמה אנחנו עומדים איתו עכשיו. הכול כולל מע״מ.
-// יתרה = כל התעודות וההוצאות − כל התשלומים. חיובי = אנחנו חייבים לספק, שלילי = יתרת זכות שלנו.
+// יתרה = כל התעודות וההוצאות − כל התשלומים − זיכוי על החזרות. חיובי = אנחנו חייבים לספק, שלילי = יתרת זכות שלנו.
 export const r2 = n => Math.round(n * 100) / 100
 export const sum = (list, f) => list.reduce((a, x) => a + f(x), 0)
 export const NONE = 'none' // מסמכים בלי ספק
 const day = d => String(d || '').slice(0, 10)
 
-export function buildSuppliers({ suppliers, receipts, expenses, payments }) {
-  const map = new Map(suppliers.map(s => [s.id, { ...s, docs: [], pays: [] }]))
+export function buildSuppliers({ suppliers, receipts, expenses, payments, returns = [] }) {
+  const map = new Map(suppliers.map(s => [s.id, { ...s, docs: [], pays: [], returns: [] }]))
   const of = id => {
     const k = id && map.has(id) ? id : NONE
-    if (!map.has(k)) map.set(k, { id: NONE, name: 'ללא ספק', docs: [], pays: [] })
+    if (!map.has(k)) map.set(k, { id: NONE, name: 'ללא ספק', docs: [], pays: [], returns: [] })
     return map.get(k)
   }
   // כמה מכל מסמך שולם דרך תשלומים רשומים
@@ -21,8 +21,9 @@ export function buildSuppliers({ suppliers, receipts, expenses, payments }) {
     const k = a.receipt_id || a.expense_id
     covered.set(k, (covered.get(k) || 0) + Number(a.amount))
   }
+  const cover = returnCover(receipts, returns) // תעודה → כמה קוזז ממנה מהחזרות
   const docs = new Map()
-  const addDoc = (supplierId, d) => { const s = of(supplierId); const doc = { ...d, supplier: s, open: r2(d.gross - d.paid) }; s.docs.push(doc); docs.set(d.id, doc); return doc }
+  const addDoc = (supplierId, d) => { const s = of(supplierId); const returned = cover.get(d.id) || 0; const doc = { ...d, supplier: s, returned, open: r2(d.gross - d.paid - returned) }; s.docs.push(doc); docs.set(d.id, doc); return doc }
   // מסמך שסומן "שולם" ישר בתעודה, בלי תשלום רשום: מוצג כתשלום, מאוחד לפי תאריך, מי שילם ואיך
   const marked = new Map()
   const addMarked = (doc, date, payer, method, ref) => {
@@ -52,9 +53,13 @@ export function buildSuppliers({ suppliers, receipts, expenses, payments }) {
     s.pays.push({ id: p.id, source: 'payment', supplier: s, date: day(p.paid_at), payer: p.paid_by || '', method: p.method || '', ref: p.ref || '', notes: p.notes || '', amount,
       docs: seen.map(a => docs.get(a.receipt_id || a.expense_id)), credit: r2(amount - sum(seen, a => Number(a.amount))) })
   }
+  for (const w of returns) {
+    const s = of(w.supplier_id)
+    s.returns.push({ id: w.id, date: day(w.sold_date), qty: Number(w.quantity), name: w.products?.name || 'מוצר', net: returnNet(w), gross: returnGross(w), credited: w.credited_at, creditDoc: w.credit_doc || '' })
+  }
   return [...map.values()].map(s => {
     s.docs.sort((a, b) => a.date.localeCompare(b.date)); s.pays.sort((a, b) => a.date.localeCompare(b.date))
-    s.total = r2(sum(s.docs, d => d.gross)); s.paid = r2(sum(s.pays, p => p.amount)); s.balance = r2(s.total - s.paid)
+    s.total = r2(sum(s.docs, d => d.gross)); s.paid = r2(sum(s.pays, p => p.amount)); s.returned = r2(sum(s.returns, x => x.gross)); s.balance = r2(s.total - s.paid - s.returned)
     s.openDocs = s.docs.filter(d => d.open > 0.005)
     s.lastPay = s.pays[s.pays.length - 1] || null
     return s
@@ -65,8 +70,9 @@ export function buildSuppliers({ suppliers, receipts, expenses, payments }) {
 export function statement(s, month = '') {
   const moves = [
     ...s.docs.map(d => ({ key: 'd' + d.id, date: d.date, text: d.label, doc: d, debit: d.gross, credit: 0 })),
+    ...s.returns.map(x => ({ key: 'r' + x.id, date: x.date, text: 'החזרה', ret: x, debit: 0, credit: x.gross })),
     ...s.pays.map(p => ({ key: 'p' + p.id, date: p.date, text: 'תשלום', pay: p, debit: 0, credit: p.amount })),
-  ].sort((a, b) => a.date.localeCompare(b.date) || (a.pay ? 1 : 0) - (b.pay ? 1 : 0))
+  ].sort((a, b) => a.date.localeCompare(b.date) || (a.doc ? 0 : 1) - (b.doc ? 0 : 1))
   let bal = 0, opening = 0
   const rows = []
   for (const m of moves) {

@@ -3,10 +3,10 @@ import ExportButtons from '../components/ExportButtons'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
 import { formatDate, formatDateDots } from '../lib/format'
-import { VAT_RATE, expenseNoVat } from '../lib/pricing'
+import { VAT_RATE, expenseNoVat, SUPPLIER_RETURN, returnNet, returnGross } from '../lib/pricing'
 import { MODULES } from '../modules/moduleConfigs'
 import { EditModal, emptyForm, saveRecord } from '../modules/GenericModule'
-import { today, money, withVat, netCost, PAY, PAYERS, METHODS, payClass, receiptNet as total, receiptGross as gross, owed, paidOf, paymentPatch, ledgerPatch } from '../lib/receipts'
+import { today, money, withVat, netCost, PAY, PAYERS, METHODS, payClass, receiptNet as total, receiptGross as gross, owed, paidOf, returnCover, fullPaid, paymentPatch, ledgerPatch } from '../lib/receipts'
 import LedgerCheck from '../components/LedgerCheck'
 import { useSort, sortRows, SortTh } from '../lib/sort'
 
@@ -27,9 +27,10 @@ const hasPayment = r => (r.supplier_payment_allocations || []).length > 0
 const PAY_NOTE = 'התשלום נרשם בדף הספקים. כדי לשנות, מבטלים אותו שם'
 
 // תעודת סחורה והוצאה כללית באותה צורה, כדי שיוצגו ויסוכמו באותה טבלה
-const fromReceipt = r => ({
+// cover = כמה מהתעודה קוזז מהחזרות לספק: לא נשאר לשלם אותו
+const fromReceipt = (r, cover = 0) => ({
   kind: 'goods', id: r.id, row: r, date: String(r.doc_date || r.created_at || '').slice(0, 10), name: r.doc_number || '', supplier: r.suppliers?.name || NO_SUPPLIER,
-  net: total(r), gross: gross(r), owed: owed(r), paid: paidOf(r), status: r.payment_status || '', payer: r.paid_by || '',
+  net: total(r), gross: gross(r), owed: Math.round(Math.max(0, owed(r) - cover) * 100) / 100, cover, paid: paidOf(r), status: r.payment_status === 'שולם חלקית' && cover > 0 && owed(r) - cover < 0.005 ? 'שולם' : r.payment_status || '', payer: r.paid_by || '',
 })
 const fromExpense = e => {
   const amount = Number(e.amount) || 0, paid = e.status === 'שולם'
@@ -54,6 +55,7 @@ export default function Receipts({ focusId }) {
   const [payFilter, setPayFilter] = useState('all') // all | open | paid | none | unchecked
   const [editing, setEditing] = useState(null) // {} חדשה | תעודה קיימת (צפייה/מחיקה)
   const [expenses, setExpenses] = useState([])
+  const [returns, setReturns] = useState([]) // סחורה שהוחזרה לספקים: יורדת מהסכומים ומהחוב
   const [members, setMembers] = useState([])
   const [editingExp, setEditingExp] = useState(null) // הוצאה כללית פתוחה לעריכה
   const [month, setMonth] = useState(() => today().slice(0, 7)) // ריק = כל החודשים
@@ -66,7 +68,7 @@ export default function Receipts({ focusId }) {
 
   async function load() {
     setError('')
-    const [r, p, s, x, t] = await Promise.all([
+    const [r, p, s, x, t, b] = await Promise.all([
       supabase.from('stock_receipts')
         .select('*, suppliers(name), stock_receipt_items(id, product_id, quantity, unit_cost, discount_percent, products(name, sku)), supplier_payment_allocations(id)')
         .order('doc_date', { ascending: false }).order('created_at', { ascending: false }),
@@ -74,10 +76,11 @@ export default function Receipts({ focusId }) {
       supabase.from('suppliers').select('id, name').order('name'),
       supabase.from('expenses').select(`${EXPENSE.selectQuery}, supplier_payment_allocations(id)`).order('expense_date', { ascending: false }), // לעובד שאינו אדמין חוזר ריק (RLS)
       supabase.from('team_members').select('id, full_name, email, role'),
+      supabase.from('stock_writeoffs').select('id, kind, supplier_id, quantity, unit_price, sold_date, suppliers(name)').eq('kind', SUPPLIER_RETURN),
     ])
-    const err = [r, p, s, x, t].find(x => x.error)
+    const err = [r, p, s, x, t, b].find(x => x.error)
     if (err) { setError(err.error.message); setReceipts([]); return }
-    setExpenses(x.data); setMembers(t.data)
+    setExpenses(x.data); setMembers(t.data); setReturns(b.data)
     setReceipts(r.data); const parents = new Set(p.data.map(x => x.wc_parent_id).filter(Boolean)); setProducts(p.data.filter(pr => !parents.has(pr.wc_product_id))); setSuppliers(s.data)
   }
   useEffect(() => { load() }, [])
@@ -88,6 +91,8 @@ export default function Receipts({ focusId }) {
     if (r) { setEditing(r); setFocused(focusId) }
     else if (x) { setEditingExp(x); setFocused(focusId) }
   }, [focusId, receipts])
+
+  const covers = returnCover(receipts || [], returns)
 
   async function handleSave({ supplier_id, doc_number, doc_date, notes, status, payment_status, paid_amount, paid_at, paid_by, payment_method, payment_ref, items, updateCost = true }) {
     // לא מדלגים בשקט על שורות בעייתיות — עוצרים ומראים איזו שורה לא תקינה
@@ -101,7 +106,8 @@ export default function Receipts({ focusId }) {
     const fields = { supplier_id: supplier_id || null, doc_number, doc_date, notes, status,
       payment_status: payment_status || null, paid_by: paid_by || null,
       payment_method: payment_method || null, payment_ref: payment_ref?.trim() || null,
-      paid_amount: payment_status === 'שולם חלקית' && paid_amount !== '' ? Number(paid_amount) : null,
+      paid_amount: payment_status === 'שולם חלקית' && paid_amount !== '' ? Number(paid_amount)
+        : payment_status === 'שולם' && editing?.id ? fullPaid(gross({ stock_receipt_items: clean }), covers.get(editing.id)) : null,
       paid_at: payment_status && payment_status !== 'לא שולם' ? (paid_at || today()) : null }
     const rows = id => clean.map(i => ({ receipt_id: id, product_id: i.product_id, quantity: Number(i.quantity), unit_cost: Number(i.unit_cost) || 0, discount_percent: Number(i.discount_percent) || 0 }))
 
@@ -173,7 +179,7 @@ export default function Receipts({ focusId }) {
   // סימון מהיר של מצב תשלום מתוך הטבלה. "שולם חלקית" פותח את החלון כדי להזין כמה שולם
   async function setPayment(r, value) {
     if (value === 'שולם חלקית') { setEditing({ ...r, payment_status: value }); return }
-    patchReceipt(r, paymentPatch(r, value))
+    patchReceipt(r, paymentPatch(r, value, covers.get(r.id)))
   }
   async function patchReceipt(r, patch) {
     setReceipts(list => list.map(x => x.id === r.id ? { ...x, ...patch } : x))
@@ -184,7 +190,7 @@ export default function Receipts({ focusId }) {
   // מי שילם: בחירה בתעודה שעוד לא סומנה כשולמה מסמנת אותה "שולם" (תשלום חלקי נשאר חלקי)
   async function setPayer(r, value) {
     const patch = { paid_by: value || null }
-    if (value && (!r.payment_status || r.payment_status === 'לא שולם')) Object.assign(patch, { payment_status: 'שולם', paid_amount: null, paid_at: r.paid_at || today() })
+    if (value && (!r.payment_status || r.payment_status === 'לא שולם')) Object.assign(patch, paymentPatch(r, 'שולם', covers.get(r.id)))
     patchReceipt(r, patch)
   }
 
@@ -198,9 +204,9 @@ export default function Receipts({ focusId }) {
   if (receipts === null) return <div className="loading">טוען תעודות...</div>
 
   const units = r => r.stock_receipt_items.reduce((a, i) => a + Number(i.quantity), 0)
-  const all = [...receipts.map(fromReceipt), ...expenses.map(fromExpense)]
+  const all = [...receipts.map(r => fromReceipt(r, covers.get(r.id))), ...expenses.map(fromExpense)]
   const hasExp = isAdmin || expenses.length > 0
-  const months = [...new Set([today().slice(0, 7), ...all.map(i => i.date.slice(0, 7))].filter(Boolean))].sort().reverse()
+  const months = [...new Set([today().slice(0, 7), ...all.map(i => i.date.slice(0, 7)), ...returns.map(w => w.sold_date.slice(0, 7))].filter(Boolean))].sort().reverse()
   const supplierNames = [...new Set(all.map(i => i.supplier))].sort((a, b) => a.localeCompare(b, 'he'))
   const monthName = month ? monthLabel(month) : 'כל החודשים'
 
@@ -209,7 +215,10 @@ export default function Receipts({ focusId }) {
     && (type !== 'expense' || !invoiceOn || i.row.invoice_on === invoiceOn))
   const scope = anyMonth.filter(i => !month || i.date.slice(0, 7) === month)
   const goods = scope.filter(i => i.kind === 'goods'), general = scope.filter(i => i.kind === 'expense')
-  const grossAll = sum(scope, i => i.gross), netAll = sum(scope, i => i.net)
+  // החזרות לספקים באותו סינון. כשמסננים לפי מי שילם או רואים רק הוצאות כלליות הן לא רלוונטיות
+  const back = type === 'expense' || payer ? [] : returns.filter(w => (!month || w.sold_date.slice(0, 7) === month) && (!supplier || w.suppliers?.name === supplier))
+  const backGross = sum(back, returnGross)
+  const grossAll = sum(scope, i => i.gross) - backGross, netAll = sum(scope, i => i.net) - sum(back, returnNet)
   const openAll = sum(anyMonth, i => i.owed)
   const openHere = scope.filter(i => i.owed > 0)
   const paidNoPayer = sum(scope.filter(i => !i.payer), i => i.paid)
@@ -286,8 +295,9 @@ export default function Receipts({ focusId }) {
       </div>
 
       <div className="summary-row wide">
-        <div className="summary-card"><span>סה״כ {monthName} · לפני מע״מ {money(netAll)} · מע״מ {money(grossAll - netAll)}</span><b>{money(grossAll)}</b></div>
+        <div className="summary-card"><span>סה״כ {monthName}{back.length ? ' אחרי החזרות' : ''} · לפני מע״מ {money(netAll)} · מע״מ {money(grossAll - netAll)}</span><b>{money(grossAll)}</b></div>
         {type === 'all' && hasExp && <div className="summary-card"><span>סחורה {money(sum(goods, i => i.gross))} ({goods.length}) · הוצאות כלליות ({general.length})</span><b>{money(sum(general, i => i.gross))}</b></div>}
+        {back.length > 0 && <div className="summary-card"><span>הוחזר לספקים ({back.length}) · יורד מהסה״כ</span><b className="pos">−{money(backGross)}</b></div>}
         <div className="summary-card"><span>פתוח ב{month ? monthName : 'כל החודשים'} · {openHere.length} תעודות</span><b className={openHere.length ? 'neg' : 'pos'}>{money(sum(openHere, i => i.owed))}</b></div>
         {PAYERS.map(p => <div key={p} className="summary-card"><span>{p} (כולל מע״מ)</span><b className="pos">{money(sum(scope.filter(i => i.payer === p), i => i.paid))}</b></div>)}
         {paidNoPayer > 0 && <div className="summary-card"><span>שולם בלי לציין מי שילם</span><b>{money(paidNoPayer)}</b></div>}
@@ -408,7 +418,8 @@ export default function Receipts({ focusId }) {
                     </select> : <select className={`pay-select ${payClass(x.paid ? 'שולם' : 'לא שולם')}`} disabled={hasPayment(r)} title={hasPayment(r) ? PAY_NOTE : undefined} value={r.status || ''} onChange={e => patchExpenses([r.id], { status: e.target.value })}>
                       {EXPENSE.statusOptions.map(p => <option key={p} value={p}>{p}</option>)}
                     </select>}
-                    {r.payment_status === 'שולם חלקית' && <div className="cmp-sub">נותר {money(x.owed)}</div>}
+                    {isGoods && x.cover > 0.005 && <div className="cmp-sub">קוזז מהחזרה {money(x.cover)}</div>}
+                    {r.payment_status === 'שולם חלקית' && x.owed > 0.005 && <div className="cmp-sub">נותר {money(x.owed)}</div>}
                   </td>
                   <td onClick={e => e.stopPropagation()}>
                     {isGoods ? <select className="pay-select" disabled={hasPayment(r)} title={hasPayment(r) ? PAY_NOTE : undefined} value={r.paid_by || ''} onChange={e => setPayer(r, e.target.value)}>

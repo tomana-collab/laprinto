@@ -931,7 +931,7 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .stock-box > b{ font-size:22px; }
 
 /* הוצאה מהמלאי: בחירת סוג */
-.stockout-kinds{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:14px 0 10px; }
+.stockout-kinds{ display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:14px 0 10px; }
 .stockout-kinds button{ display:flex; flex-direction:column; align-items:center; gap:4px; padding:12px 6px; border:1px solid var(--line); border-radius:12px; background:var(--paper); color:var(--ink); font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
 .stockout-kinds button span{ font-size:20px; }
 .stockout-kinds button:hover{ background:var(--hover-bg); }

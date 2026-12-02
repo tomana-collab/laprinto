@@ -36,7 +36,7 @@ export default function ProductStock({ product, onChanged }) {
         : !s ? <div className="cmp-sub">טוען…</div>
         : s.parent ? <div className="cmp-sub">המלאי נספר בכל וריאציה בנפרד</div>
         : <div className="stock-box"><b className={s.stock < 0 ? 'neg' : s.stock > 0 ? 'pos' : ''}>{s.stock < 0 ? `חסר ${-s.stock}` : s.stock}</b>
-            {s.stock > 0 && <button type="button" className="cmp-tool" title="קד״מ, פחת, נלקח בעלות או סיטונאות" onClick={() => setOut(true)}>🎁 קד״מ / פחת / בעלות</button>}</div>}
+            {s.stock > 0 && <button type="button" className="cmp-tool" title="קד״מ, פחת, נלקח בעלות, סיטונאות או החזרה לספק" onClick={() => setOut(true)}>🎁 קד״מ / פחת / בעלות</button>}</div>}
       {s && (s.reserved > 0 || s.incoming > 0) && (
         <div className="cmp-sub">
           {[s.reserved > 0 && `אחרי הורדת ${s.reserved} שמוזמנים בהזמנות פתוחות`, s.incoming > 0 && `בדרך מהספק: ${s.incoming}`].filter(Boolean).join(' · ')}

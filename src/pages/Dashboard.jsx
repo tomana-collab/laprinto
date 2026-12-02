@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { formatDate, formatDateTime, isCountedOrder, FINANCE_START } from '../lib/format'
-import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, giveawayLineIds, WHOLESALE, calcWholesale, wholesaleDay, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
+import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, giveawayLineIds, WHOLESALE, calcWholesale, wholesaleDay, returnsInRange, returnNet, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
 import { groupOrders } from '../lib/orders'
 import { loadSimpleStock } from '../components/SimpleStock'
 import { useNav } from '../contexts/NavContext'
@@ -170,8 +170,11 @@ export default function Dashboard() {
   // ועוד מכירות לסיטונאות (ללא מע״מ)
   const periodIncome = ordersIncome + takenPaid + wholesaleSales
   // הוצאות = קליטת תעודות ספק (ללא מע״מ) בתקופה
-  const periodExpenses = (data.receipts || []).filter(r => { const d = String(r.doc_date || r.created_at || '').slice(0, 10); return !to || d < to })
+  // פחות סחורה שהוחזרה לספקים בתקופה (לפי יום ההחזרה)
+  const periodReturns = returnsInRange(writeoffs, from, to).reduce((a, w) => a + returnNet(w), 0)
+  const receiptsNoVat = (data.receipts || []).filter(r => { const d = String(r.doc_date || r.created_at || '').slice(0, 10); return !to || d < to })
     .reduce((a, r) => a + receiptsTotalNoVat([r], from), 0)
+  const periodExpenses = receiptsNoVat - periodReturns
   // הוצאות כלליות בתקופה (מסך ההוצאות), ללא מע״מ
   const periodGeneral = expensesInRange(data.expenses, from, to)
   const generalNoVat = periodGeneral.reduce((a, e) => a + expenseNoVat(e), 0)
@@ -179,7 +182,7 @@ export default function Dashboard() {
   const periodBalance = periodIncome - periodExpenses - generalNoVat
   // מע״מ לתשלום בתקופה: מע״מ עסקאות (על כל מה ששולם בהזמנות, כולל משלוח) פחות מע״מ תשומות (על קליטת התעודות)
   const periodExpensesVat = (data.receipts || []).filter(r => { const d = String(r.doc_date || r.created_at || '').slice(0, 10); return !to || d < to })
-    .reduce((a, r) => a + receiptsTotalWithVat([r], from), 0)
+    .reduce((a, r) => a + receiptsTotalWithVat([r], from), 0) - periodReturns * (1 + VAT_RATE)
   const vatOnOrders = ordersIncomeVat - ordersIncome
   const vatOnWholesale = wholesaleSales * VAT_RATE
   const vatOnSales = vatOnOrders + vatOnWholesale
@@ -249,9 +252,9 @@ export default function Dashboard() {
         <h3 className="dash-subhead">הכנסות · הוצאות · רווח</h3>
         <div className="summary-row">
           <div className="summary-card"><span>הכנסות ללא מע״מ: מכירות באתר {ils(ordersIncome)}{takenPaid ? ` + נלקח בעלות ${ils(takenPaid)}` : ' + נלקח בעלות ₪0'} + סיטונאות {ils(wholesaleSales)}</span><b className="pos">{ils(periodIncome)}</b></div>
-          <div className="summary-card"><span>הוצאות ללא מע״מ: קליטת תעודות {ils(periodExpenses)} + הוצאות כלליות {ils(generalNoVat)}</span><b className="neg">−{ils(periodExpenses + generalNoVat)}</b></div>
+          <div className="summary-card"><span>הוצאות ללא מע״מ: קליטת תעודות {ils(receiptsNoVat)}{periodReturns ? ` − החזרות לספקים ${ils(periodReturns)}` : ''} + הוצאות כלליות {ils(generalNoVat)}</span><b className="neg">−{ils(periodExpenses + generalNoVat)}</b></div>
           <div className="summary-card"><span>רווח ללא מע״מ: הכנסות פחות הוצאות</span><b className={periodBalance >= 0 ? 'pos' : 'neg'}>{ils(periodBalance)} <small>ללא מע״מ</small></b></div>
-          <div className="summary-card"><span>מע״מ לתשלום: מע״מ על המכירות {ils(vatOnSales)} (הזמנות {ils(vatOnOrders)} · סיטונאות {ils(vatOnWholesale)}) פחות מע״מ על ההוצאות {ils(vatOnExpenses)} (תעודות {ils(vatOnReceipts)} · הוצאות כלליות {ils(generalVat)})</span><b className={vatToPay > 0 ? 'neg' : 'pos'}>{vatToPay >= 0 ? ils(vatToPay) : `החזר ${ils(-vatToPay)}`}</b></div>
+          <div className="summary-card"><span>מע״מ לתשלום: מע״מ על המכירות {ils(vatOnSales)} (הזמנות {ils(vatOnOrders)} · סיטונאות {ils(vatOnWholesale)}) פחות מע״מ על ההוצאות {ils(vatOnExpenses)} (תעודות{periodReturns ? ' אחרי החזרות' : ''} {ils(vatOnReceipts)} · הוצאות כלליות {ils(generalVat)})</span><b className={vatToPay > 0 ? 'neg' : 'pos'}>{vatToPay >= 0 ? ils(vatToPay) : `החזר ${ils(-vatToPay)}`}</b></div>
         </div>
         <div className="summary-row wide" style={{ marginBottom: 0 }}>
           <div className="summary-card"><span>סחורה במלאי שלא נמכרה — לפי עלות קנייה (כולל מע״מ){stockNoCost ? ` · ${stockNoCost} מוצרים בלי עלות` : ''}</span><b>{stock ? ils(stockCost) : '…'}</b></div>

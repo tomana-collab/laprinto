@@ -104,7 +104,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
     <>
       {error && <div className="err-inline">{error}</div>}
       <div className="cmp-sub" style={{ marginBottom: 8 }}>
-        לפי מק"ט: מה שנקלט בתעודות פחות מה שנמכר בהזמנות{hasWriteoff ? ' ופחות פחת, נלקח בעלות וסיטונאות' : ''}{hasAdjust ? ', ועוד תיקון מספירת מלאי' : ''}.
+        לפי מק"ט: מה שנקלט בתעודות פחות מה שנמכר בהזמנות{hasWriteoff ? ' ופחות פחת, קד״מ, נלקח בעלות, סיטונאות והחזרות לספק' : ''}{hasAdjust ? ', ועוד תיקון מספירת מלאי' : ''}.
       </div>
       <div className="table-wrap">
         <table className="data-table">
@@ -115,7 +115,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             <SortTh k="received" sort={sort} onSort={onSort}>נקלט בתעודות</SortTh>
             <SortTh k="saleValue" sort={sort} onSort={onSort} title="מחיר המוצר באתר (כולל מע״מ) × יחידות במלאי">שווי במכירה</SortTh>
             <SortTh k="costValue" sort={sort} onSort={onSort} title="עלות המוצר כולל מע״מ, אחרי הנחת ספק × יחידות במלאי">שווי בקנייה</SortTh>
-            {hasWriteoff && <SortTh k="writeoff" sort={sort} onSort={onSort} title="פחת (נשבר / נפל / אבד), מוצרים שנלקחו בעלות ומוצרים שנמכרו לסיטונאות">פחת / נלקח / סיטונאות</SortTh>}
+            {hasWriteoff && <SortTh k="writeoff" sort={sort} onSort={onSort} title="פחת (נשבר / נפל / אבד), קד״מ, מוצרים שנלקחו בעלות, נמכרו לסיטונאות או הוחזרו לספק">יצא מהמלאי</SortTh>}
             {hasAdjust && <SortTh k="adjust" sort={sort} onSort={onSort} title="ההפרש שנשמר בספירת מלאי">תיקון ספירה</SortTh>}
             <SortTh k="sku" sort={sort} onSort={onSort}>מק״ט</SortTh>
             {all && <SortTh k="stock" sort={sort} onSort={onSort}>מצב</SortTh>}
@@ -149,7 +149,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
                 {hasAdjust && <td>{r.adjust ? (r.adjust > 0 ? `+${r.adjust}` : r.adjust) : '—'}</td>}
                 <td>{r.sku}</td>
                 {all && <td><span className={statusOf(r).c}>{statusOf(r).t}</span></td>}
-                <td>{r.stock > 0 && <button type="button" className="cmp-tool" title="פחת, קד״מ, נלקח בעלות או סיטונאות" onClick={() => onOut(r)}>הוצאה מהמלאי</button>}</td>
+                <td>{r.stock > 0 && <button type="button" className="cmp-tool" title="פחת, קד״מ, נלקח בעלות, סיטונאות או החזרה לספק" onClick={() => onOut(r)}>הוצאה מהמלאי</button>}</td>
               </tr>
             ))}
           </tbody>

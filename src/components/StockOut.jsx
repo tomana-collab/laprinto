@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
 import { loadSimpleStock } from './SimpleStock'
-import { VAT_RATE, WHOLESALE, calcWholesale, noVat } from '../lib/pricing'
+import { netCost } from '../lib/receipts'
+import { VAT_RATE, WHOLESALE, SUPPLIER_RETURN, calcWholesale, noVat } from '../lib/pricing'
 
-// הוצאה מהמלאי שלא דרך הזמנה רגילה: פחת, קד״מ, נלקח בעלות או סיטונאות. טופס אחד לכל הסוגים, שנפתח מכל שורה במלאי.
+// הוצאה מהמלאי שלא דרך הזמנה רגילה: פחת, קד״מ, נלקח בעלות, סיטונאות או החזרה לספק. טופס אחד לכל הסוגים, שנפתח מכל שורה במלאי.
 // נשמר ב-stock_writeoffs (kind), ולכן יורד מהמלאי בכל המסכים. קד״מ שצריך הזמנה (משלוח, חריטה) נפתח כהזמנת קד״מ בעמוד ההזמנות.
 export const WASTE = 'פחת', TAKEN = 'נלקח בעלות', PROMO = 'קד״מ'
 export const TAKERS = ['אמיר', 'רועי', 'נטלי', 'לינוי', 'שונות']
@@ -14,18 +15,20 @@ const KINDS = [
   { k: PROMO, icon: '🎁', label: 'קד״מ', hint: 'מתנה או חלוקה בלי חיוב, בלי לפתוח הזמנה. העלות נספרת ב"פחת וקד״מ".' },
   { k: TAKEN, icon: '🙋', label: 'נלקח בעלות', hint: 'לקחנו ושילמנו מחיר עלות. התשלום נספר בהכנסות, וברווח רק ההפרש מהעלות.' },
   { k: WHOLESALE, icon: '🏬', label: 'סיטונאות', hint: 'נמכר לסוחר וכבר שולם. נספר בהכנסות, ברווח ובמע״מ של החודש שבתאריך.' },
+  { k: SUPPLIER_RETURN, icon: '↩️', label: 'החזרה לספק', hint: 'הוחזר לספק ומגיע עליו זיכוי. יורד ממה שחייבים לספק ומההוצאות של החודש שבתאריך.' },
 ]
 const REASONS = {
   [WASTE]: ['נשבר', 'נפל', 'פגום מהספק', 'אבד', 'שימוש עצמי / מתנה'],
   [TAKEN]: ['לשימוש אישי', 'מתנה', 'לעסק'],
   [PROMO]: ['מתנה ללקוח', 'משפיענית', 'הגרלה', 'צילומים'],
   [WHOLESALE]: [],
+  [SUPPLIER_RETURN]: ['פגום', 'טעות באספקה', 'לא נמכר', 'עודף'],
 }
 const ils = n => `${n < 0 ? '−' : ''}₪${(Math.round(Math.abs(n) * 100) / 100).toLocaleString('he-IL')}`
 const today = () => new Date().toLocaleDateString('sv-SE')
 
 // product: { product_id, name, sku, stock }, או ריק = בוחרים מוצר בחלון. kind: הסוג שנבחר מראש
-export default function StockOut({ product = null, kind: initialKind = '', buyers = [], onClose, onSaved }) {
+export default function StockOut({ product = null, kind: initialKind = '', supplierId = '', buyers = [], onClose, onSaved }) {
   const { user } = useAuth()
   const [kind, setKind] = useState(initialKind)
   const [picked, setPicked] = useState(product)
@@ -37,6 +40,9 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
   const [who, setWho] = useState('') // מי לקח / למי נמכר / למי ניתן
   const [price, setPrice] = useState('')
   const [date, setDate] = useState(today)
+  const [supplier, setSupplier] = useState(supplierId) // החזרה לספק: למי
+  const [suppliers, setSuppliers] = useState([])
+  const [bought, setBought] = useState([]) // תעודות שבהן נקנה המוצר, מהחדשה לישנה
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
@@ -46,7 +52,7 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
     setInfo(null)
     if (!picked) return undefined
     let alive = true
-    supabase.from('products').select('name, sku, cost_with_vat, price').eq('id', picked.product_id).maybeSingle().then(({ data, error: e }) => {
+    supabase.from('products').select('name, sku, cost_with_vat, price, supplier_id').eq('id', picked.product_id).maybeSingle().then(({ data, error: e }) => {
       if (!alive) return
       if (e || !data) setError(e?.message || 'המוצר לא נמצא')
       else setInfo(data)
@@ -54,12 +60,32 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
     return () => { alive = false }
   }, [picked?.product_id])
 
+  // החזרה לספק: ממי המוצר נקנה ובכמה, לפי התעודה האחרונה
+  useEffect(() => {
+    if (kind === SUPPLIER_RETURN && !suppliers.length) supabase.from('suppliers').select('id, name').order('name').then(({ data, error: e }) => e ? setError(e.message) : setSuppliers(data))
+  }, [kind])
+  useEffect(() => {
+    setBought([])
+    if (kind !== SUPPLIER_RETURN || !info || !picked) return undefined
+    let alive = true
+    supabase.from('stock_receipt_items').select('unit_cost, discount_percent, stock_receipts(supplier_id, doc_number, doc_date, created_at)').eq('product_id', picked.product_id).then(({ data }) => {
+      if (!alive) return
+      const day = i => String(i.stock_receipts?.doc_date || i.stock_receipts?.created_at || '')
+      const list = (data || []).filter(i => i.stock_receipts).sort((a, b) => day(b).localeCompare(day(a)))
+      setBought(list)
+      setSupplier(s => s || list[0]?.stock_receipts.supplier_id || info.supplier_id || '')
+    })
+    return () => { alive = false }
+  }, [kind, info])
+  const lastBuy = bought.find(i => i.stock_receipts.supplier_id === supplier)
+
   const cost = noVat(info?.cost_with_vat) // ללא מע״מ, אחרי הנחת ספק
   const needle = q.trim().toLowerCase()
   const matches = needle ? (stock || []).filter(s => s.name.toLowerCase().includes(needle) || s.sku.toLowerCase().includes(needle)).slice(0, 8) : []
   const n = Number(qty)
   const def = KINDS.find(x => x.k === kind)
-  const unitPrice = kind === TAKEN && price === '' ? cost : Number(price)
+  const credit = lastBuy ? Math.round(netCost(lastBuy) * 100) / 100 : cost // הזיכוי הצפוי ליחידה: המחיר שנקנה בו
+  const unitPrice = price !== '' ? Number(price) : kind === TAKEN ? cost : kind === SUPPLIER_RETURN ? credit : 0
   const calc = info && n > 0 && (kind === TAKEN || (kind === WHOLESALE && Number(price) > 0)) ? calcWholesale({ quantity: n, unit_price: unitPrice, unit_cost: cost }) : null
 
   function switchKind(k) { setKind(k); setReason(''); setWho(''); setPrice(''); setError(''); setDone('') }
@@ -75,6 +101,8 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
     if (kind === TAKEN && price !== '' && !(Number(price) >= 0)) { setError('המחיר ששולם לא תקין'); return }
     if (kind === WHOLESALE && !who.trim()) { setError('כתוב למי נמכר'); return }
     if (kind === WHOLESALE && !(Number(price) > 0)) { setError('הזן מחיר מכירה ליחידה'); return }
+    if (kind === SUPPLIER_RETURN && !supplier) { setError('בחר ספק'); return }
+    if (kind === SUPPLIER_RETURN && !(unitPrice > 0)) { setError('הזן את הזיכוי ליחידה'); return }
     if (!date || date > today()) { setError('התאריך לא תקין'); return }
     const at = date === today() ? new Date().toISOString() : new Date(`${date}T12:00:00`).toISOString()
     setBusy(true)
@@ -85,6 +113,7 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
         ...(kind === TAKEN ? { taken_by: who, unit_price: unitPrice } : {}),
         ...(kind === PROMO ? { sold_to: who.trim() || null } : {}),
         ...(kind === WHOLESALE ? { sold_to: who.trim(), unit_price: unitPrice, sold_date: date } : {}),
+        ...(kind === SUPPLIER_RETURN ? { supplier_id: supplier, unit_price: unitPrice, sold_date: date } : {}),
       })
     setBusy(false)
     if (e) { setError(e.message); return }
@@ -130,12 +159,16 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
           <div className="cmp-sub" style={{ marginBottom: 12 }}>{def.hint}</div>
           <div className="fields-grid">
             <div className="field"><label>כמות</label><input type="number" min="1" step="1" max={picked?.stock} value={qty} onChange={e => setQty(e.target.value)} /></div>
-            <div className="field"><label>{kind === WHOLESALE ? 'נמכר ושולם בתאריך' : 'תאריך'}</label><input type="date" max={today()} value={date} onChange={e => setDate(e.target.value)} /></div>
+            <div className="field"><label>{kind === WHOLESALE ? 'נמכר ושולם בתאריך' : kind === SUPPLIER_RETURN ? 'תאריך ההחזרה' : 'תאריך'}</label><input type="date" max={today()} value={date} onChange={e => setDate(e.target.value)} /></div>
             {kind === TAKEN && <div className="field full"><label>מי לקח</label>{chips(TAKERS, who, setWho)}</div>}
             {kind === WHOLESALE && <div className="field"><label>למי נמכר</label>
               <input list="stockout-buyers" value={who} placeholder="שם החנות / הלקוח" onChange={e => setWho(e.target.value)} />
               <datalist id="stockout-buyers">{buyers.map(b => <option key={b} value={b} />)}</datalist></div>}
             {kind === PROMO && <div className="field"><label>למי ניתן (לא חובה)</label><input value={who} placeholder="שם" onChange={e => setWho(e.target.value)} /></div>}
+            {kind === SUPPLIER_RETURN && <>
+              <div className="field"><label>ספק</label><select value={supplier} onChange={e => setSupplier(e.target.value)}><option value="">בחר ספק</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+              <div className="field"><label>זיכוי ליחידה (₪, ללא מע״מ)</label><input type="number" min="0" step="0.01" value={price} placeholder={credit ? `${credit} (${lastBuy ? 'המחיר בתעודה האחרונה' : 'העלות'})` : ''} onChange={e => setPrice(e.target.value)} /></div>
+            </>}
             {(kind === TAKEN || kind === WHOLESALE) && <div className="field"><label>{kind === TAKEN ? 'שולם ליחידה (₪, ללא מע״מ)' : 'מחיר ליחידה (₪, ללא מע״מ)'}</label>
               <input type="number" min="0" step="0.01" value={price} placeholder={kind === TAKEN && cost ? `${cost} (העלות)` : ''} onChange={e => setPrice(e.target.value)} /></div>}
             <div className="field full"><label>{kind === WASTE ? 'סיבה' : 'הערה (לא חובה)'}</label>
@@ -143,6 +176,7 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
               <input value={reason} placeholder={kind === WASTE ? 'או כתוב סיבה אחרת' : ''} onChange={e => setReason(e.target.value)} /></div>
           </div>
           {info && n > 0 && (kind === WASTE || kind === PROMO) && <div className="cmp-sub">{cost ? <>עלות שתיספר: <b className="neg">{ils(cost * n)} ללא מע״מ</b></> : 'למוצר לא הוזנה עלות, ולכן לא ייספר הפסד'}</div>}
+          {kind === SUPPLIER_RETURN && info && n > 0 && unitPrice > 0 && <div className="cmp-sub">זיכוי צפוי: <b className="pos">{ils(unitPrice * n * (1 + VAT_RATE))} כולל מע״מ</b> ({ils(unitPrice * n)} ללא מע״מ){lastBuy?.stock_receipts.doc_number ? ` · נקנה בתעודה ${lastBuy.stock_receipts.doc_number}` : ''}</div>}
           {calc && <div className="cmp-sub">סה״כ ללא מע״מ: <b>{ils(calc.sale)}</b>{kind === WHOLESALE && <> · הקונה משלם כולל מע״מ: <b>{ils(calc.sale * (1 + VAT_RATE))}</b></>}
             {' · '}רווח: {calc.profit === null ? 'לא ידוע, חסרה עלות למוצר' : <b className={calc.profit >= 0 ? 'pos' : 'neg'}>{ils(calc.profit)} ללא מע״מ</b>}</div>}
         </>}
@@ -165,7 +199,7 @@ export function StockOutButton({ product, onSaved }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={e => e.stopPropagation()}>
       <b>{product.stock}</b>
-      <button type="button" className="cmp-tool" style={{ padding: '2px 7px' }} title="קד״מ, פחת, נלקח בעלות או סיטונאות" aria-label={`הוצאה מהמלאי: ${product.name}`} onClick={() => setOpen(true)}>🎁</button>
+      <button type="button" className="cmp-tool" style={{ padding: '2px 7px' }} title="קד״מ, פחת, נלקח בעלות, סיטונאות או החזרה לספק" aria-label={`הוצאה מהמלאי: ${product.name}`} onClick={() => setOpen(true)}>🎁</button>
       {open && <StockOut product={product} onClose={() => setOpen(false)} onSaved={onSaved} />}
     </span>
   )

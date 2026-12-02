@@ -151,6 +151,12 @@ export function calcWholesale(w) {
   return { unitCost, sale, cost, profit: cost === null ? null : r2(sale - cost) }
 }
 
+// הוחזר לספק (stock_writeoffs): unit_price = הזיכוי ליחידה ללא מע״מ, sold_date = יום ההחזרה. מוריד מההוצאות ומהיתרה לספק
+export const SUPPLIER_RETURN = 'הוחזר לספק'
+export const returnNet = w => r2((Number(w.quantity) || 0) * (Number(w.unit_price) || 0))
+export const returnGross = w => r2(returnNet(w) * (1 + VAT_RATE))
+export const returnsInRange = (rows, from = '', to = '') => (rows || []).filter(w => w.kind === SUPPLIER_RETURN && (!from || w.sold_date >= from) && (!to || w.sold_date < to))
+
 // הוצאה כללית (טבלת expenses): amount כולל מע״מ. includes_vat=false → אין מע״מ לקיזוז, כל הסכום הוא ההוצאה
 export const expenseVat = e => e.includes_vat === false ? 0 : r2((Number(e.amount) || 0) - (Number(e.amount) || 0) / (1 + VAT_RATE))
 export const expenseNoVat = e => r2((Number(e.amount) || 0) - expenseVat(e))

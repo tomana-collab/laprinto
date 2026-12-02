@@ -1,4 +1,4 @@
-import { VAT_RATE } from './pricing'
+import { VAT_RATE, returnGross } from './pricing'
 // תעודות ספק: סכומים ותשלומים. משותף לקליטת תעודות ולעמוד הספקים בהנה״ח
 
 // היום לפי השעון המקומי (YYYY-MM-DD)
@@ -24,9 +24,24 @@ export const paidOf = r => r.payment_status === 'שולם' ? (r.paid_amount == n
   : r.payment_status === 'שולם חלקית' ? Number(r.paid_amount) || 0 : 0
 export const owed = r => r.payment_status ? r2(receiptGross(r) - paidOf(r)) : 0
 
+// זיכוי על החזרות מקוזז מהתעודות הפתוחות של אותו ספק, מהישנה לחדשה. מחזיר: תעודה → כמה ממנה קוזז. מה שנשאר הוא יתרת זכות
+export function returnCover(receipts, returns) {
+  const left = new Map()
+  for (const w of returns || []) left.set(w.supplier_id, (left.get(w.supplier_id) || 0) + returnGross(w))
+  const out = new Map()
+  if (!left.size) return out
+  for (const r of [...receipts].sort((a, b) => String(a.doc_date || a.created_at).localeCompare(String(b.doc_date || b.created_at)) || a.id.localeCompare(b.id))) {
+    const take = r2(Math.min(left.get(r.supplier_id) || 0, receiptGross(r) - paidOf(r)))
+    if (take > 0.005) { out.set(r.id, take); left.set(r.supplier_id, left.get(r.supplier_id) - take) }
+  }
+  return out
+}
+
 // מה לשמור כשמשנים את מצב התשלום: תעודה שלא שולמה לא נשארת עם תאריך, אמצעי או משלם
-export function paymentPatch(r, status) {
-  if (status === 'שולם') return { payment_status: status, paid_amount: null, paid_at: r.paid_at || today() }
+// cover = כמה מהתעודה קוזז מהחזרות: "שולם" אז הוא רק מה שנשאר לשלם, כדי שהזיכוי לא ייספר פעמיים
+export const fullPaid = (total, cover = 0) => cover > 0.005 ? r2(total - cover) : null
+export function paymentPatch(r, status, cover = 0) {
+  if (status === 'שולם') return { payment_status: status, paid_amount: fullPaid(receiptGross(r), cover), paid_at: r.paid_at || today() }
   if (status === 'שולם חלקית') return { payment_status: status, paid_at: r.paid_at || today() }
   return { payment_status: status || null, paid_amount: null, paid_at: null, paid_by: null, payment_method: null, payment_ref: null }
 }
