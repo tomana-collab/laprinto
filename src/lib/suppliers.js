@@ -27,11 +27,12 @@ export function buildSuppliers({ suppliers, receipts, expenses, payments, return
   // מסמך שסומן "שולם" ישר בתעודה, בלי תשלום רשום: מוצג כתשלום, מאוחד לפי תאריך, מי שילם ואיך
   const marked = new Map()
   const addMarked = (doc, date, payer, method, ref) => {
+    const forMonth = doc.row.paid_for_month || date.slice(0, 7)
     const amount = r2(doc.paid - (covered.get(doc.id) || 0))
     if (!(amount > 0.005)) return
-    const k = [doc.supplier.id, date, payer, method, ref].join('|')
+    const k = [doc.supplier.id, date, payer, method, ref, forMonth].join('|')
     let m = marked.get(k)
-    if (!m) { m = { id: k, source: 'marked', supplier: doc.supplier, date, forMonth: date.slice(0, 7), payer, method, ref, notes: '', amount: 0, docs: [], credit: 0 }; marked.set(k, m); doc.supplier.pays.push(m) }
+    if (!m) { m = { id: k, source: 'marked', supplier: doc.supplier, date, forMonth, payer, method, ref, notes: '', amount: 0, docs: [], credit: 0 }; marked.set(k, m); doc.supplier.pays.push(m) }
     m.amount = r2(m.amount + amount); m.docs.push(doc)
   }
   for (const r of receipts) {

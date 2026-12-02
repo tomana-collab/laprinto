@@ -43,7 +43,7 @@ export const fullPaid = (total, cover = 0) => cover > 0.005 ? r2(total - cover) 
 export function paymentPatch(r, status, cover = 0) {
   if (status === 'שולם') return { payment_status: status, paid_amount: fullPaid(receiptGross(r), cover), paid_at: r.paid_at || today() }
   if (status === 'שולם חלקית') return { payment_status: status, paid_at: r.paid_at || today() }
-  return { payment_status: status || null, paid_amount: null, paid_at: null, paid_by: null, payment_method: null, payment_ref: null }
+  return { payment_status: status || null, paid_amount: null, paid_at: null, paid_for_month: null, paid_by: null, payment_method: null, payment_ref: null }
 }
 // סימון / ביטול "נבדק מול כרטסת"
 export const ledgerPatch = (checked, email) => checked

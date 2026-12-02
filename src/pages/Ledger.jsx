@@ -67,7 +67,16 @@ export default function Ledger() {
   const deletePay = p => {
     if (window.confirm(`לבטל את התשלום של ${money(p.amount)} ל${p.supplier.name}? ${p.docs.length ? 'המסמכים ששולמו בו יחזרו להיות פתוחים.' : ''}`)) run(supabase.rpc('delete_supplier_payment', { p_payment: p.id }))
   }
-  const setPayMonth = (p, m) => run(supabase.rpc('set_supplier_payment_month', { p_payment: p.id, p_month: m === p.date.slice(0, 7) ? '' : m }))
+  // "על חודש": תשלום רשום דרך הפונקציה, ותעודה / הוצאה שסומנו "שולם" ישר: על המסמכים עצמם
+  const setPayMonth = (p, m) => {
+    const value = m === p.date.slice(0, 7) ? '' : m
+    if (p.source === 'payment') return run(supabase.rpc('set_supplier_payment_month', { p_payment: p.id, p_month: value }))
+    const ids = kind => p.docs.filter(d => d.kind === kind).map(d => d.id)
+    return run(Promise.all([
+      ids('goods').length && supabase.from('stock_receipts').update({ paid_for_month: value || null }).in('id', ids('goods')),
+      ids('expense').length && supabase.from('expenses').update({ paid_for_month: value || null }).in('id', ids('expense')),
+    ].filter(Boolean)).then(rs => rs.find(r => r.error) || {}))
+  }
   const allocatePay = p => {
     const { alloc } = allocate(p.credit, p.supplier.openDocs)
     if (!alloc.length) { window.alert('היתרה לא מספיקה לכיסוי הוצאה כללית, שמשולמת רק במלואה.'); return }

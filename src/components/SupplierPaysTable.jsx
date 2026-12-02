@@ -28,7 +28,7 @@ export default function SupplierPaysTable({ pays, showSupplier, onSupplier, onDe
             <td>{formatDateDots(p.date)}</td>
             {showSupplier && <td><a href="#" onClick={e => { e.preventDefault(); onSupplier(p.supplier.id) }}>{p.supplier.name}</a></td>}
             <td><b className="pos">{money(p.amount)}</b>{p.credit > 0.005 && <div className="cmp-sub">{money(p.credit)} עוד לא שויכו</div>}</td>
-            <td style={{ whiteSpace: 'nowrap' }}>{p.source === 'payment' && onMonth
+            <td style={{ whiteSpace: 'nowrap' }}>{onMonth
               ? <select value={p.forMonth} title="החודש שהתשלום נספר בו בסיכומים. לשינוי: בחר חודש אחר" onChange={e => onMonth(p, e.target.value)}>{monthOptions(p.forMonth).map(m => <option key={m} value={m}>{fmtMonth(m)}{m === p.date.slice(0, 7) ? '' : ' ◂'}</option>)}</select>
               : fmtMonth(p.forMonth)}</td>
             <td>{p.method || '—'}{p.ref && <div className="cmp-sub">{p.ref}</div>}</td>
