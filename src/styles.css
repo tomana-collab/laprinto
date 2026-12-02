@@ -956,3 +956,20 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .monthly-table .monthly-strong td{ font-weight:700; border-top:1px solid var(--line); }
 .monthly-table .monthly-sub{ padding-inline-start:28px; }
 .monthly-table .monthly-total{ background:var(--teal-soft); }
+
+/* הזמנה בלי מחיר קניה: מסגרת כחולה והערה */
+.data-table tbody tr.row-needs-cost td{ box-shadow:inset 0 2px 0 #2f6fed, inset 0 -2px 0 #2f6fed; }
+.data-table tbody tr.row-needs-cost td:first-child{ box-shadow:inset 0 2px 0 #2f6fed, inset 0 -2px 0 #2f6fed, inset -2px 0 0 #2f6fed; }
+.data-table tbody tr.row-needs-cost td:last-child{ box-shadow:inset 0 2px 0 #2f6fed, inset 0 -2px 0 #2f6fed, inset 2px 0 0 #2f6fed; }
+.need-cost-note{ display:inline-block; color:#2f6fed; font-weight:700; font-size:12px; margin-bottom:2px; }
+:root[data-theme="dark"] .need-cost-note{ color:#7fa8ff; }
+
+/* פעמון התראות */
+.bell{ position:fixed; top:12px; left:18px; z-index:60; }
+.bell-btn{ position:relative; width:42px; height:42px; border-radius:999px; border:1px solid var(--line); background:var(--paper); font-size:19px; cursor:pointer; box-shadow:var(--shadow-sm); }
+.bell-count{ position:absolute; top:-5px; right:-5px; background:#2f6fed; color:#fff; border-radius:999px; font-size:11.5px; font-weight:700; padding:1px 6px; min-width:20px; }
+.bell-count.urgent{ background:var(--coral); }
+.bell-pop{ position:absolute; top:50px; left:0; width:min(380px, 92vw); max-height:70vh; overflow:auto; background:var(--paper); border:1px solid var(--line); border-radius:14px; box-shadow:0 10px 30px rgba(0,0,0,.18); }
+.bell-h{ padding:10px 14px; font-weight:700; font-size:13px; background:color-mix(in srgb, var(--violet) 8%, transparent); position:sticky; top:0; }
+.bell-h.urgent{ color:#2f6fed; }
+.bell-row{ padding:8px 14px; border-bottom:1px solid var(--line); font-size:13.5px; }

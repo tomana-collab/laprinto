@@ -17,6 +17,7 @@ import ProfitCalc from './pages/ProfitCalc'
 import Shipments from './pages/Shipments'
 import Sidebar from './components/Sidebar'
 import JobAlert from './components/JobAlert'
+import Bell from './components/Bell'
 import GenericModule from './modules/GenericModule'
 import { MODULES } from './modules/moduleConfigs'
 import { NavProvider } from './contexts/NavContext'
@@ -73,6 +74,7 @@ export default function App() {
       />
       <main>
         <button className="mobile-menu-btn" onClick={() => setMobileOpen(true)}>☰ תפריט</button>
+        <Bell onOpenPage={select} />
         <JobAlert />
         {active === 'settings' ? <Settings />
           : active === 'dashboard' ? <Dashboard />

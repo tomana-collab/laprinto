@@ -397,7 +397,7 @@ export default function GenericModule({ config, focusId = null }) {
                 )}
                 {g.rows.map(row => (
                   <Fragment key={row.id}>
-                  <tr onClick={() => setEditing(row)}>
+                  <tr className={config.rowClass?.(row) || undefined} onClick={() => setEditing(row)}>
                     {bulk && <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={selected.has(row.id)} onChange={() => toggleOne(row.id)} /></td>}
                     {config.columns.map(c => <td key={c.key} className={c.cellClass?.(row) || undefined}>{c.render ? c.render(row, nav, extra, { expanded: expanded.has(row.id), toggle: () => toggleExpand(row.id), reload: load, setError }) : (row[c.key] ?? '—')}</td>)}
                     {config.statusField && (

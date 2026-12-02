@@ -95,6 +95,9 @@ function OneLine({ main, count, tip, bad, pen }) {
   )
 }
 
+// הזמנה (לא קד"מ בלבד) שאחד המוצרים בה בלי מחיר קניה
+const needsCost = row => { const c = calcOrder(row); return c.cost === null && !c.promoOnly }
+
 export const MODULES = {
   tasks: {
     key: 'tasks',
@@ -323,6 +326,8 @@ export const MODULES = {
     // ב-CRM מוצגות רק הזמנות בטיפול / שהושלמו (והזמנות ידניות). ממתינות לתשלום, מבוטלות וכו' לא נמשכות ולא מוצגות
     rowFilter: r => !r.wc_status || SHOWN_ORDER_STATUSES.includes(r.wc_status),
     bulkSyncNote: 'שים לב: סטטוס שעודכן כאן נשאר גם אחרי הסנכרון מהאתר, אבל הזמנה שנמחקה תחזור בסנכרון הבא.',
+    // הזמנה שחסר בה מחיר קניה (בלי עלות לאחד המוצרים): מסגרת כחולה והערה בתא המוצר
+    rowClass: row => needsCost(row) ? 'row-needs-cost' : '',
     modalWide: true,
     // מלאי קיים לכל מוצר, כדי להציג אותו ליד כל שורת הזמנה (מקושר לפי מק"ט כמו ב-view של המלאי, ואם אין — לפי המוצר)
     extraLoad: async supabase => {
@@ -433,11 +438,11 @@ export const MODULES = {
         // יש חריטה (גם רק באחד המוצרים בהזמנה): התא בצהוב מרקר עם כיתוב שחור. מוצר שסומן "לא לספק" לא נספר
         cellClass: row => row.lines.some(l => l.has_engraving && !l.not_supplied) ? 'eng-cell' : '',
         // בלי סימון "לא לספק" ברשימה: הוא מופיע רק בחלון ההזמנה ובפירוט שנפתח מתחת לשורה
-        render: (row, nav, extra, ui) => row.lines.length === 1
+        render: (row, nav, extra, ui) => <>{needsCost(row) && <div className="need-cost-note">חסר מחיר קניה</div>}{row.lines.length === 1
           ? <>{row.lines[0].is_promo && <span className="sup-stock" title="קד״מ: ללא חיוב, יורד מהמלאי" style={{ marginInlineEnd: 6 }}>🎁 קד״מ</span>}<OneLine main={lineLabel(row.lines[0])} count={1} tip={lineLabel(row.lines[0])} pen={row.has_engraving} /></>
           : <button type="button" className={`order-multi ${ui?.expanded ? 'on' : ''}`} title="לחץ לפירוט המוצרים והמלאי" onClick={e => { e.stopPropagation(); ui?.toggle() }}>
               {row.has_engraving && '✒️ '}{liveCount(row) === 1 ? '1 מוצר' : `${liveCount(row)} מוצרים`} {ui?.expanded ? '▴' : '▾'}
-            </button>,
+            </button>}</>,
       },
       // רווח ללא מע״מ, מיד אחרי המוצר: מכירה + משלוח ששולם − עלות − עלות משלוח − עמלה, הכל ללא מע״מ
       {
