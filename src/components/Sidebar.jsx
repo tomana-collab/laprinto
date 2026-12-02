@@ -7,6 +7,7 @@ import Logo from './Logo'
 
 // הנה״ח: קליטת תעודות (כולל הוצאות כלליות), ספקים (חודש / פתוח / שולם) ומחשבון רווח
 const BOOK_GROUP = ['receipts', 'ledger', 'calculator']
+const STOCK_GROUP = ['inventory', 'products', 'competitors', 'restock']
 const DEV_GROUP = ['tasks', 'ideas', 'opportunities', 'trends', 'suppliers']
 
 export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
@@ -39,7 +40,7 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     notifications: { icon: '🔔', label: 'הודעות חשובות' },
     competitors: { icon: '🔎', label: 'השוואת מחירים' },
     bundles: { icon: '🎁', label: 'מארזים' },
-    inventory: { icon: '📦', label: 'מלאי' },
+    inventory: { icon: '🗃️', label: 'מלאי' },
     restock: { icon: '🧩', label: 'השלמת מוצרים' },
     receipts: { icon: '📥', label: 'קליטת תעודות' },
     ledger: { icon: '🏢', label: 'ספקים' },
@@ -48,9 +49,10 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     shipments: { icon: '🚚', label: 'משלוחים' },
   }
   // 'notifications' (הודעות מבדיקת מלאי הספק) הוסר מהתפריט: מלאי אצל הספק לא מוצג בפורטל
-  const ORDER = ['dashboard', 'orders', 'shipments', 'competitors', 'products', 'inventory', 'restock', 'book', 'dev']
+  const ORDER = ['dashboard', 'orders', 'shipments', 'stock', 'book', 'dev']
 
   const item = key => {
+    if (key === 'stock') return group('stock', '📦', 'מלאי ומוצרים', STOCK_GROUP)
     if (key === 'book') return group('book', '📒', 'הנה״ח', BOOK_GROUP)
     if (key === 'dev') return group('dev', '🚀', 'פיתוח העסק', DEV_GROUP)
     const page = PAGES[key] || MODULES[key]
