@@ -104,7 +104,7 @@ export default function SimpleStock({ q = '', category = '', onCount, all = fals
     <>
       {error && <div className="err-inline">{error}</div>}
       <div className="cmp-sub" style={{ marginBottom: 8 }}>
-        לפי מק"ט: מה שנקלט בתעודות פחות מה שנמכר בהזמנות{hasWriteoff ? ' ופחות פחת' : ''}{hasAdjust ? ', ועוד תיקון מספירת מלאי' : ''}.
+        לפי מק"ט: מה שנקלט בתעודות פחות מה שנמכר בהזמנות{hasWriteoff ? ' ופחות פחת, נלקח בעלות וסיטונאות' : ''}{hasAdjust ? ', ועוד תיקון מספירת מלאי' : ''}.
       </div>
       <div className="table-wrap">
         <table className="data-table">
@@ -115,7 +115,7 @@ export default function SimpleStock({ q = '', category = '', onCount, all = fals
             <SortTh k="received" sort={sort} onSort={onSort}>נקלט בתעודות</SortTh>
             <SortTh k="saleValue" sort={sort} onSort={onSort} title="מחיר המוצר באתר (כולל מע״מ) × יחידות במלאי">שווי במכירה</SortTh>
             <SortTh k="costValue" sort={sort} onSort={onSort} title="עלות המוצר כולל מע״מ, אחרי הנחת ספק × יחידות במלאי">שווי בקנייה</SortTh>
-            {hasWriteoff && <SortTh k="writeoff" sort={sort} onSort={onSort} title="פחת (נשבר / נפל / אבד) ומוצרים שנלקחו בעלות">פחת / נלקח</SortTh>}
+            {hasWriteoff && <SortTh k="writeoff" sort={sort} onSort={onSort} title="פחת (נשבר / נפל / אבד), מוצרים שנלקחו בעלות ומוצרים שנמכרו לסיטונאות">פחת / נלקח / סיטונאות</SortTh>}
             {hasAdjust && <SortTh k="adjust" sort={sort} onSort={onSort} title="ההפרש שנשמר בספירת מלאי">תיקון ספירה</SortTh>}
             <SortTh k="sku" sort={sort} onSort={onSort}>מק״ט</SortTh>
             {all && <SortTh k="stock" sort={sort} onSort={onSort}>מצב</SortTh>}

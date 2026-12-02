@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { formatDate, formatDateTime, isCountedOrder, FINANCE_START } from '../lib/format'
-import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
+import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, WHOLESALE, calcWholesale, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
 import { groupOrders } from '../lib/orders'
 import { loadSimpleStock } from '../components/SimpleStock'
 import { useNav } from '../contexts/NavContext'
@@ -32,7 +32,7 @@ export default function Dashboard() {
   const [customTo, setCustomTo] = useState(() => ymd(new Date()))
   const [stock, setStock] = useState(null) // שווי הסחורה שבמלאי (חלון "במלאי")
   const [writeoffs, setWriteoffs] = useState([]) // פחת
-  const loadWriteoffs = () => supabase.from('stock_writeoffs').select('quantity, unit_cost, unit_price, kind, created_at').then(({ data }) => setWriteoffs(data || []))
+  const loadWriteoffs = () => supabase.from('stock_writeoffs').select('quantity, unit_cost, unit_price, kind, created_at, products(cost_with_vat)').then(({ data }) => setWriteoffs(data || []))
   useEffect(() => {
     loadSimpleStock().then(setStock).catch(() => setStock([]))
     loadWriteoffs()
@@ -122,6 +122,14 @@ export default function Dashboard() {
   const periodTaken = periodAll.filter(w => w.kind === 'נלקח בעלות')
   const takenPaid = periodTaken.reduce((a, w) => a + Number(w.quantity) * (w.unit_price != null ? Number(w.unit_price) : Number(w.unit_cost)), 0)
   const takenUnits = periodTaken.reduce((a, w) => a + Number(w.quantity), 0)
+  // נמכר לסיטונאות: המחיר והעלות ללא מע״מ. מכירה של מוצר בלי עלות נספרת בהכנסות ולא ברווח
+  const periodWholesale = periodAll.filter(w => w.kind === WHOLESALE)
+  const wholesale = periodWholesale.map(calcWholesale)
+  const wholesaleUnits = periodWholesale.reduce((a, w) => a + Number(w.quantity), 0)
+  const wholesaleSales = wholesale.reduce((a, w) => a + w.sale, 0)
+  const wholesaleCost = wholesale.reduce((a, w) => a + (w.cost || 0), 0)
+  const wholesaleProfit = wholesale.reduce((a, w) => a + (w.profit || 0), 0)
+  const wholesaleNoCost = wholesale.filter(w => w.profit === null).length
   // עלות הפחת נשמרת כולל מע״מ — ברווח נספרת ללא מע״מ
   const writeoffCost = periodWriteoffs.reduce((a, w) => a + Number(w.quantity) * Number(w.unit_cost), 0) / (1 + VAT_RATE)
   const writeoffUnits = periodWriteoffs.reduce((a, w) => a + Number(w.quantity), 0)
@@ -150,7 +158,8 @@ export default function Dashboard() {
   const ordersIncome = periodOrders.reduce((a, c) => a + c.paidNoVat, 0)      // כל מה ששולם בהזמנות (כולל משלוח), ללא מע״מ
   const ordersIncomeVat = periodOrders.reduce((a, c) => a + c.paid, 0)        // אותו סכום כולל מע״מ, לידיעה
   // הכנסות = הזמנות + מה ששולם על מוצרים שנלקחו מהמלאי במחיר עלות (ללא מע״מ). ברווח הסופי זה נספר בנפרד (takenPaid), לא דרך כאן
-  const periodIncome = ordersIncome + takenPaid
+  // ועוד מכירות לסיטונאות (ללא מע״מ)
+  const periodIncome = ordersIncome + takenPaid + wholesaleSales
   // הוצאות = קליטת תעודות ספק (ללא מע״מ) בתקופה
   const periodExpenses = (data.receipts || []).filter(r => { const d = String(r.doc_date || r.created_at || '').slice(0, 10); return !to || d < to })
     .reduce((a, r) => a + receiptsTotalNoVat([r], from), 0)
@@ -162,11 +171,13 @@ export default function Dashboard() {
   // מע״מ לתשלום בתקופה: מע״מ עסקאות (על כל מה ששולם בהזמנות, כולל משלוח) פחות מע״מ תשומות (על קליטת התעודות)
   const periodExpensesVat = (data.receipts || []).filter(r => { const d = String(r.doc_date || r.created_at || '').slice(0, 10); return !to || d < to })
     .reduce((a, r) => a + receiptsTotalWithVat([r], from), 0)
-  const vatOnSales = ordersIncomeVat - ordersIncome
+  const vatOnOrders = ordersIncomeVat - ordersIncome
+  const vatOnWholesale = wholesaleSales * VAT_RATE
+  const vatOnSales = vatOnOrders + vatOnWholesale
   const vatOnReceipts = periodExpensesVat - periodExpenses
   const vatOnExpenses = vatOnReceipts + generalVat
   const vatToPay = vatOnSales - vatOnExpenses
-  const finalProfit = grossProfit - writeoffCost - giveCost - generalNoVat + takenPaid
+  const finalProfit = grossProfit - writeoffCost - giveCost - generalNoVat + takenPaid + wholesaleProfit
   const periodLabel = P.key === 'custom' ? 'מותאם אישית' : P.label
   // סחורה שבמלאי ולא נמכרה (נקלט − נמכר − פחת, לפי מק"ט) — לא תלוי בתקופה
   const inStock = (stock || []).filter(r => r.stock > 0)
@@ -198,16 +209,17 @@ export default function Dashboard() {
           </div>
         )}
         <div className="summary-row wide">
-          <div className="summary-card"><span>סה״כ מכר ללא מע״מ: כל מה שהלקוחות שילמו ({periodOrders.length} הזמנות, כולל משלוח · כולל מע״מ {ils(ordersIncomeVat)}){takenPaid ? ` + מוצרים שנלקחו בעלות (${takenUnits} יח׳) ${ils(takenPaid)}` : ''}</span><b className="pos">{ils(periodIncome)}</b></div>
+          <div className="summary-card"><span>סה״כ מכר ללא מע״מ: כל מה שהלקוחות שילמו ({periodOrders.length} הזמנות, כולל משלוח · כולל מע״מ {ils(ordersIncomeVat)}){takenPaid ? ` + מוצרים שנלקחו בעלות (${takenUnits} יח׳) ${ils(takenPaid)}` : ''}{wholesaleUnits ? ` + סיטונאות (${wholesaleUnits} יח׳) ${ils(wholesaleSales)}` : ''}</span><b className="pos">{ils(periodIncome)}</b></div>
           <div className="summary-card"><span>מכירות המוצרים ללא מע״מ (אחרי קופונים, בהזמנות שבחישוב הרווח)</span><b className="pos">{ils(saleKnown)}</b></div>
           <div className="summary-card"><span>מחיר הקנייה של המוצרים ללא מע״מ (ביום המכירה, אחרי הנחת ספק)</span><b className="neg">−{ils(cogs)}</b></div>
           <div className="summary-card"><span>הלקוחות שילמו על משלוח, ללא מע״מ</span><b className="pos">+{ils(shipPaidKnown)}</b></div>
           <div className="summary-card"><span>עלות המשלוחים שלנו ללא מע״מ (פרדי / הובלות / אנחנו{shipEstimated ? ` · ${shipEstimated} הזמנות לפי ממוצע ${ils(getShippingCost())} — לא נבחרה חברה` : ''}){shipCosts !== shipKnown ? ` · עוד ${ils(shipCosts - shipKnown)} בהזמנות שלא נכנסות לרווח (חסרה עלות מוצר)` : ''}</span><b className="neg">−{ils(shipKnown)}</b></div>
           <div className="summary-card"><span>עמלות סליקה ללא מע״מ (0.75%)</span><b className="neg">−{ils(fees)}</b></div>
           <div className="summary-card"><span>רווח על ההזמנות (מכירות − קנייה + משלוח ששולם − עלות משלוח − עמלות)</span><b className={grossProfit >= 0 ? 'pos' : 'neg'}>{ils(grossProfit)} <small>ללא מע״מ</small></b></div>
+          <div className="summary-card"><span>רווח מסיטונאות · {wholesaleUnits} יח׳ · מכירות {ils(wholesaleSales)} פחות מחיר קנייה {ils(wholesaleCost)}{wholesaleNoCost ? ` · ${wholesaleNoCost} מכירות של מוצר בלי עלות לא נספרות ברווח` : ''}</span><b className={wholesaleProfit >= 0 ? 'pos' : 'neg'}>{ils(wholesaleProfit)} <small>ללא מע״מ</small></b></div>
           <div className="summary-card"><span>עלות מוצרים בפחת וקד״מ (ללא מע״מ) · פחת {writeoffUnits} יח׳ {ils(writeoffCost)} · קד״מ / ללא חיוב {giveUnits} יח׳ {ils(giveCost)}{giveMissing ? ` · ${giveMissing} בלי עלות` : ''}</span><b className="neg">−{ils(writeoffCost + giveCost)}</b></div>
           <div className="summary-card"><span>הוצאות כלליות ללא מע״מ ({periodGeneral.length} הוצאות: שיווק, תפעול, ציוד וכו׳)</span><b className="neg">−{ils(generalNoVat)}</b></div>
-          <div className="summary-card"><span>רווח סופי (רווח על ההזמנות, פחות פחת וקד״מ והוצאות כלליות, ועוד מה ששולם על מוצרים שנלקחו)</span><b className={finalProfit >= 0 ? 'pos' : 'neg'}>{ils(finalProfit)} <small>ללא מע״מ</small></b></div>
+          <div className="summary-card"><span>רווח סופי (רווח על ההזמנות ועל הסיטונאות, פחות פחת וקד״מ והוצאות כלליות, ועוד מה ששולם על מוצרים שנלקחו)</span><b className={finalProfit >= 0 ? 'pos' : 'neg'}>{ils(finalProfit)} <small>ללא מע״מ</small></b></div>
         </div>
         {missingCost > 0 && (
           <div className="cmp-sub" style={{ margin: '-4px 0 10px' }}>
@@ -227,10 +239,10 @@ export default function Dashboard() {
         {/* הכנסות · הוצאות · רווח בתקופה: הכנסות = מכירות באתר + מה ששולם על מוצרים שנלקחו בעלות; הוצאות = קליטת תעודות */}
         <h3 className="dash-subhead">הכנסות · הוצאות · רווח</h3>
         <div className="summary-row">
-          <div className="summary-card"><span>הכנסות ללא מע״מ: מכירות באתר {ils(ordersIncome)}{takenPaid ? ` + נלקח בעלות ${ils(takenPaid)}` : ' + נלקח בעלות ₪0'}</span><b className="pos">{ils(periodIncome)}</b></div>
+          <div className="summary-card"><span>הכנסות ללא מע״מ: מכירות באתר {ils(ordersIncome)}{takenPaid ? ` + נלקח בעלות ${ils(takenPaid)}` : ' + נלקח בעלות ₪0'} + סיטונאות {ils(wholesaleSales)}</span><b className="pos">{ils(periodIncome)}</b></div>
           <div className="summary-card"><span>הוצאות ללא מע״מ: קליטת תעודות {ils(periodExpenses)} + הוצאות כלליות {ils(generalNoVat)}</span><b className="neg">−{ils(periodExpenses + generalNoVat)}</b></div>
           <div className="summary-card"><span>רווח ללא מע״מ: הכנסות פחות הוצאות</span><b className={periodBalance >= 0 ? 'pos' : 'neg'}>{ils(periodBalance)} <small>ללא מע״מ</small></b></div>
-          <div className="summary-card"><span>מע״מ לתשלום: מע״מ על ההזמנות {ils(vatOnSales)} פחות מע״מ על ההוצאות {ils(vatOnExpenses)} (תעודות {ils(vatOnReceipts)} · הוצאות כלליות {ils(generalVat)})</span><b className={vatToPay > 0 ? 'neg' : 'pos'}>{vatToPay >= 0 ? ils(vatToPay) : `החזר ${ils(-vatToPay)}`}</b></div>
+          <div className="summary-card"><span>מע״מ לתשלום: מע״מ על המכירות {ils(vatOnSales)} (הזמנות {ils(vatOnOrders)} · סיטונאות {ils(vatOnWholesale)}) פחות מע״מ על ההוצאות {ils(vatOnExpenses)} (תעודות {ils(vatOnReceipts)} · הוצאות כלליות {ils(generalVat)})</span><b className={vatToPay > 0 ? 'neg' : 'pos'}>{vatToPay >= 0 ? ils(vatToPay) : `החזר ${ils(-vatToPay)}`}</b></div>
         </div>
         <div className="summary-row wide" style={{ marginBottom: 0 }}>
           <div className="summary-card"><span>סחורה במלאי שלא נמכרה — לפי עלות קנייה (כולל מע״מ){stockNoCost ? ` · ${stockNoCost} מוצרים בלי עלות` : ''}</span><b>{stock ? ils(stockCost) : '…'}</b></div>

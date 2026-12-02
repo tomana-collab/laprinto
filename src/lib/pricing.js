@@ -124,6 +124,17 @@ export function calcOrder(order, replaced, opts = {}) {
   }
 }
 
+// נמכר לסיטונאות (stock_writeoffs): מחיר ועלות ליחידה ללא מע״מ. אין עמלת סליקה ומשלוח.
+// בלי עלות ברגע המכירה → העלות הנוכחית של המוצר; אין גם כזו → cost / profit = null (לא נספר ברווח)
+export const WHOLESALE = 'נמכר לסיטונאות'
+export function calcWholesale(w) {
+  const n = Number(w.quantity) || 0
+  const unitCost = Number(w.unit_cost) > 0 ? Number(w.unit_cost) : noVat(w.products?.cost_with_vat)
+  const sale = r2(n * (Number(w.unit_price) || 0))
+  const cost = unitCost > 0 ? r2(n * unitCost) : null
+  return { unitCost, sale, cost, profit: cost === null ? null : r2(sale - cost) }
+}
+
 // הוצאה כללית (טבלת expenses): amount כולל מע״מ. includes_vat=false → אין מע״מ לקיזוז, כל הסכום הוא ההוצאה
 export const expenseVat = e => e.includes_vat === false ? 0 : r2((Number(e.amount) || 0) - (Number(e.amount) || 0) / (1 + VAT_RATE))
 export const expenseNoVat = e => r2((Number(e.amount) || 0) - expenseVat(e))

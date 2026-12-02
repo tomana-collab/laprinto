@@ -8,6 +8,7 @@ import { buildLots, shelfCost } from '../lib/stockValue'
 import LiveStatus from '../components/LiveStatus'
 import SimpleStock from '../components/SimpleStock'
 import Writeoffs from '../components/Writeoffs'
+import Wholesale from '../components/Wholesale'
 import { inCategory, categoryOptions } from '../lib/category'
 
 const num = n => (Number(n) || 0).toLocaleString('he-IL', { maximumFractionDigits: 2 })
@@ -34,6 +35,7 @@ export default function Inventory() {
   const [filter, setFilter] = useState('instock')
   const [writeoffUnits, setWriteoffUnits] = useState(null) // יחידות שנרשמו כפחת
   const [takenUnits, setTakenUnits] = useState(null) // יחידות שנלקחו בעלות
+  const [wholesaleUnits, setWholesaleUnits] = useState(null) // יחידות שנמכרו לסיטונאות
   const [allCount, setAllCount] = useState(null) // מוצרים בחלון "כל המוצרים"
   const [simpleCount, setSimpleCount] = useState(null) // מספר המוצרים בחלון "במלאי" (חישוב פשוט לפי מק"ט)
   const [q, setQ] = useState('')
@@ -112,6 +114,7 @@ export default function Inventory() {
     { key: 'low', label: 'מלאי נמוך (פחות מ-2)', test: r => r.stock > 0 && status(r).key === 'low' },
     { key: 'writeoff', label: 'פחת', test: () => false },
     { key: 'taken', label: 'נלקח בעלות', test: () => false },
+    { key: 'wholesale', label: 'נמכר לסיטונאות', test: () => false },
   ]
   // קטגוריה וחיפוש חלים על הכול, כך שגם המספרים על הכפתורים מתעדכנים
   const base = useMemo(() => (rows || []).filter(r => {
@@ -172,12 +175,13 @@ export default function Inventory() {
       <div className="status-filter">
         {FILTERS.map(f => (
           <button key={f.key} className={filter === f.key ? 'active' : ''} onClick={() => setFilter(f.key)}>
-            {f.label} <span style={{ opacity: 0.6 }}>({f.key === 'instock' && simpleCount !== null ? `${simpleCount} יח׳` : f.key === 'all' ? (allCount ?? '…') : f.key === 'writeoff' ? `${writeoffUnits ?? '…'} יח׳` : f.key === 'taken' ? `${takenUnits ?? '…'} יח׳` : base.filter(f.test).length})</span>
+            {f.label} <span style={{ opacity: 0.6 }}>({f.key === 'instock' && simpleCount !== null ? `${simpleCount} יח׳` : f.key === 'all' ? (allCount ?? '…') : f.key === 'writeoff' ? `${writeoffUnits ?? '…'} יח׳` : f.key === 'taken' ? `${takenUnits ?? '…'} יח׳` : f.key === 'wholesale' ? `${wholesaleUnits ?? '…'} יח׳` : base.filter(f.test).length})</span>
           </button>
         ))}
       </div>
 
-      {filter === 'writeoff' && !countMode ? <Writeoffs onCount={setWriteoffUnits} /> : filter === 'taken' && !countMode ? <Writeoffs kind="נלקח בעלות" onCount={setTakenUnits} /> : filter === 'instock' && !countMode ? <SimpleStock q={q} category={category} onCount={(n, units) => setSimpleCount(units)} />
+      {filter === 'writeoff' && !countMode ? <Writeoffs key="writeoff" onCount={setWriteoffUnits} /> : filter === 'taken' && !countMode ? <Writeoffs key="taken" kind="נלקח בעלות" onCount={setTakenUnits} />
+        : filter === 'wholesale' && !countMode ? <Wholesale onCount={setWholesaleUnits} /> : filter === 'instock' && !countMode ? <SimpleStock q={q} category={category} onCount={(n, units) => setSimpleCount(units)} />
         : filter === 'all' && !countMode ? <SimpleStock all q={q} category={category} onCount={n => setAllCount(n)} /> : (
       <div className="table-wrap">
         <table className="data-table">
