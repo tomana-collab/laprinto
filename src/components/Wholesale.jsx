@@ -19,6 +19,7 @@ export default function Wholesale({ onCount, onChanged }) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const [editRec, setEditRec] = useState(null) // רישום שנפתח לעריכה בלחיצה על השורה
   const [edit, setEdit] = useState(null) // עריכה בשורה: { id, field: unit_price / sold_date, value }
   const [only, setOnly] = useState('') // סינון הטבלה לפי קונה
   const [sort, onSort] = useSort({ key: 'date', dir: 'desc' })
@@ -94,6 +95,7 @@ export default function Wholesale({ onCount, onChanged }) {
       )}
 
       {open && <StockOut kind={WHOLESALE} buyers={buyers} onClose={() => setOpen(false)} onSaved={() => { load(); onChanged?.() }} />}
+      {editRec && <StockOut record={editRec} buyers={buyers} onClose={() => setEditRec(null)} onSaved={() => { load(); onChanged?.() }} />}
 
       <div className="table-wrap">
         <table className="data-table">
@@ -112,7 +114,7 @@ export default function Wholesale({ onCount, onChanged }) {
           <tbody>
             {sorted.length === 0 && <tr><td className="empty-col" colSpan={10}>אין מכירות לסיטונאות</td></tr>}
             {sorted.map(r => (
-              <tr key={r.id} style={{ cursor: 'default' }} title={r.created_by ? `נרשם ע״י ${r.created_by}` : undefined}>
+              <tr key={r.id} style={{ cursor: 'pointer' }} onClick={e => { if (!e.target.closest('a, button, input, select, form')) setEditRec(r) }} title={r.created_by ? `נרשם ע״י ${r.created_by}` : undefined}>
                 <td style={{ whiteSpace: 'nowrap' }}>{cell(r, 'sold_date', formatDateDots(r.day), 'עריכת תאריך המכירה (קובע באיזה חודש היא נספרת)')}</td>
                 <td><b>{r.sold_to}</b></td>
                 <td><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.products?.name || '—'}</a>{r.products?.sku && <div className="cmp-sub">{r.products.sku}</div>}</td>

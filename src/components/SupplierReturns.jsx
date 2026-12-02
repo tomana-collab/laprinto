@@ -18,6 +18,7 @@ export default function SupplierReturns({ supplierId = '', month = '', q = '', o
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const [editRec, setEditRec] = useState(null) // החזרה שנפתחה לעריכה בלחיצה על השורה
   const [waitingOnly, setWaitingOnly] = useState(false)
   const [edit, setEdit] = useState(null) // { id, field: 'sold_date' | 'unit_price', value } או { id, field: 'credit', value: תאריך, doc }
   const [sort, onSort] = useSort({ key: 'date', dir: 'desc' })
@@ -85,6 +86,7 @@ export default function SupplierReturns({ supplierId = '', month = '', q = '', o
         <button className="btn-add" onClick={() => setOpen(true)}>↩️ החזרה לספק</button>
       </div>
       {open && <StockOut kind={SUPPLIER_RETURN} supplierId={supplierId} onClose={() => setOpen(false)} onSaved={refresh} />}
+      {editRec && <StockOut record={editRec} onClose={() => setEditRec(null)} onSaved={refresh} />}
       <div className="table-wrap"><table className="data-table">
         <thead><tr>
           <SortTh k="date" sort={sort} onSort={onSort}>הוחזר</SortTh>
@@ -102,7 +104,7 @@ export default function SupplierReturns({ supplierId = '', month = '', q = '', o
           {shown.length > 0 && <tr className="totals-row"><td colSpan={supplierId ? 2 : 3}>סה״כ ({shown.length})</td><td>{sum(shown, r => Number(r.quantity))}</td><td></td><td>{money(sum(shown, returnNet))}</td><td>{money(sum(shown, returnGross))}</td><td colSpan={3}></td></tr>}
           {shown.length === 0 && <tr><td className="empty-col" colSpan={cols}>אין החזרות</td></tr>}
           {shown.map(r => (
-            <tr key={r.id} style={{ cursor: 'default' }} title={r.created_by ? `נרשם ע״י ${r.created_by}` : undefined}>
+            <tr key={r.id} style={{ cursor: 'pointer' }} onClick={e => { if (!e.target.closest('a, button, input, select, form')) setEditRec(r) }} title={r.created_by ? `נרשם ע״י ${r.created_by}` : undefined}>
               <td style={{ whiteSpace: 'nowrap' }}>{cell(r, 'sold_date', formatDateDots(r.sold_date), 'עריכת תאריך ההחזרה (קובע באיזה חודש היא נספרת)')}</td>
               {!supplierId && <td>{onSupplier ? <a href="#" onClick={e => { e.preventDefault(); onSupplier(r.supplier_id) }}>{r.suppliers?.name}</a> : <b>{r.suppliers?.name}</b>}</td>}
               <td><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.products?.name || '—'}</a>{r.products?.sku && <div className="cmp-sub">{r.products.sku}</div>}</td>

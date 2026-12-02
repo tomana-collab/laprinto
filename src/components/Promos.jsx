@@ -27,7 +27,7 @@ export async function loadPromos() {
     }))
   })
   const direct = w.data.map(r => ({
-    id: r.id, order: null, date: r.created_at, name: r.products?.name, sku: r.products?.sku, product_id: r.product_id, qty: Number(r.quantity), who: r.sold_to, note: r.reason,
+    raw: r, id: r.id, order: null, date: r.created_at, name: r.products?.name, sku: r.products?.sku, product_id: r.product_id, qty: Number(r.quantity), who: r.sold_to, note: r.reason,
     cost: Number(r.quantity) * Number(r.unit_cost), source: 'ישר מהמלאי',
   }))
   return [...direct, ...fromOrders].sort((a, b) => String(b.date).localeCompare(String(a.date)))
@@ -38,6 +38,7 @@ export default function Promos({ onCount, onChanged }) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const [editRec, setEditRec] = useState(null) // קד״מ שנרשם ישר מהמלאי ונפתח לעריכה בלחיצה על השורה
   async function load() {
     try { setRows(await loadPromos()); setError('') } catch (e) { setError(e.message); setRows(r => r || []) }
   }
@@ -65,7 +66,7 @@ export default function Promos({ onCount, onChanged }) {
         <tbody>
           {rows.length === 0 && <tr><td className="empty-col" colSpan={8}>אין קד״מ</td></tr>}
           {rows.map(r => (
-            <tr key={r.id} style={{ cursor: 'default' }}>
+            <tr key={r.id} style={{ cursor: r.raw ? 'pointer' : 'default' }} title={r.raw ? 'לחיצה פותחת לעריכה' : undefined} onClick={e => { if (r.raw && !e.target.closest('a, button, input, select, form')) setEditRec(r.raw) }}>
               <td>{formatDateDots(r.date)}</td>
               <td>{r.product_id ? <a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.name || '—'}</a> : r.name || '—'}{r.sku && <div className="cmp-sub">{r.sku}</div>}</td>
               <td>{r.qty}</td>
@@ -79,6 +80,7 @@ export default function Promos({ onCount, onChanged }) {
         </tbody>
       </table></div>
       {open && <StockOut kind={PROMO} onClose={() => setOpen(false)} onSaved={() => { load(); onChanged?.() }} />}
+      {editRec && <StockOut record={editRec} onClose={() => setEditRec(null)} onSaved={() => { load(); onChanged?.() }} />}
     </>
   )
 }

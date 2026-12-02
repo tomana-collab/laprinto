@@ -28,26 +28,39 @@ const ils = n => `${n < 0 ? '−' : ''}₪${(Math.round(Math.abs(n) * 100) / 100
 const today = () => new Date().toLocaleDateString('sv-SE')
 
 // product: { product_id, name, sku, stock }, או ריק = בוחרים מוצר בחלון. kind: הסוג שנבחר מראש
-export default function StockOut({ product = null, kind: initialKind = '', supplierId = '', buyers = [], onClose, onSaved }) {
+// record: רישום קיים (שורה מ-stock_writeoffs עם products) = מצב עריכה: אפשר לשנות סוג, כמות, תאריך, למי, מחיר וסיבה, והמוצר נשאר
+const DATE_KINDS = [WHOLESALE, SUPPLIER_RETURN] // סוגים שהתאריך שלהם הוא sold_date
+const dayOf = r => r.sold_date || new Date(r.created_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jerusalem' })
+const whoOf = (r, k) => k === TAKEN ? r.taken_by || '' : k === WHOLESALE || k === PROMO ? r.sold_to || '' : ''
+const priceOf = (r, k) => (k === TAKEN || k === WHOLESALE || k === SUPPLIER_RETURN) && r.unit_price != null ? String(Number(r.unit_price)) : ''
+export default function StockOut({ record = null, product = null, kind: initialKind = '', supplierId = '', buyers = [], onClose, onSaved }) {
   const { user } = useAuth()
-  const [kind, setKind] = useState(initialKind)
-  const [picked, setPicked] = useState(product)
+  const [kind, setKind] = useState(record?.kind || initialKind)
+  const [picked, setPicked] = useState(product || (record ? { product_id: record.product_id, name: record.products?.name || '', sku: record.products?.sku || '', stock: Number(record.quantity) } : null))
   const [info, setInfo] = useState(null) // עלות, מחיר ושם המוצר שנבחר, ישר מהמוצר
   const [stock, setStock] = useState(null) // רשימת מה שבמלאי, לבחירת מוצר
   const [q, setQ] = useState('')
-  const [qty, setQty] = useState(1)
-  const [reason, setReason] = useState('')
-  const [who, setWho] = useState('') // מי לקח / למי נמכר / למי ניתן
-  const [price, setPrice] = useState('')
-  const [date, setDate] = useState(today)
-  const [supplier, setSupplier] = useState(supplierId) // החזרה לספק: למי
+  const [qty, setQty] = useState(record ? Number(record.quantity) : 1)
+  const [reason, setReason] = useState(record?.reason || '')
+  const [who, setWho] = useState(record ? whoOf(record, record.kind) : '') // מי לקח / למי נמכר / למי ניתן
+  const [price, setPrice] = useState(record ? priceOf(record, record.kind) : '')
+  const [date, setDate] = useState(record ? dayOf(record) : today)
+  const [supplier, setSupplier] = useState(record?.supplier_id || supplierId) // החזרה לספק: למי
   const [suppliers, setSuppliers] = useState([])
   const [bought, setBought] = useState([]) // תעודות שבהן נקנה המוצר, מהחדשה לישנה
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => { if (!product) loadSimpleStock().then(l => setStock(l.filter(s => s.stock > 0))).catch(e => setError(e.message)) }, [])
+  // עריכה: מה שזמין לרישום הזה = המלאי עכשיו ועוד מה שהרישום כבר הוריד (הכמות הקיימת תמיד מותרת)
+  useEffect(() => {
+    if (!record) return
+    supabase.from('product_stock').select('stock').eq('product_id', record.product_id).maybeSingle().then(({ data }) => {
+      const had = Number(record.quantity)
+      setPicked(p => p && { ...p, stock: Math.max(had, Number(data?.stock || 0) + had) })
+    })
+  }, [])
+  useEffect(() => { if (!product && !record) loadSimpleStock().then(l => setStock(l.filter(s => s.stock > 0))).catch(e => setError(e.message)) }, [])
   useEffect(() => {
     setInfo(null)
     if (!picked) return undefined
@@ -88,7 +101,12 @@ export default function StockOut({ product = null, kind: initialKind = '', suppl
   const unitPrice = price !== '' ? Number(price) : kind === TAKEN ? cost : kind === SUPPLIER_RETURN ? credit : 0
   const calc = info && n > 0 && (kind === TAKEN || (kind === WHOLESALE && Number(price) > 0)) ? calcWholesale({ quantity: n, unit_price: unitPrice, unit_cost: cost }) : null
 
-  function switchKind(k) { setKind(k); setReason(''); setWho(''); setPrice(''); setError(''); setDone('') }
+  // בעריכה: חזרה לסוג המקורי מחזירה את מה שהיה רשום, ומעבר לסוג אחר שומר כמות, תאריך וסיבה ומנקה את מה שלא שייך לו
+  function switchKind(k) {
+    setKind(k); setError(''); setDone('')
+    if (record) { setWho(whoOf(record, k)); setPrice(priceOf(record, k)); if (k === SUPPLIER_RETURN || record.supplier_id) setSupplier(record.supplier_id || '') }
+    else { setReason(''); setWho(''); setPrice('') }
+  }
 
   async function save(more) {
     setError(''); setDone('')
@@ -106,6 +124,26 @@ export default function StockOut({ product = null, kind: initialKind = '', suppl
     if (!date || date > today()) { setError('התאריך לא תקין'); return }
     const at = date === today() ? new Date().toISOString() : new Date(`${date}T12:00:00`).toISOString()
     setBusy(true)
+    if (record) {
+      // העלות נשמרת ברגע הרישום. מעבר בין פחת (כולל מע״מ) לשאר הסוגים (ללא מע״מ) ממיר אותה, ובלי עלות שמורה לוקחים את העלות הנוכחית
+      const had = Number(record.unit_cost) || 0
+      const base = record.kind === WASTE ? had / (1 + VAT_RATE) : had
+      const unit_cost = had > 0 ? Math.round((kind === WASTE ? base * (1 + VAT_RATE) : base) * 10000) / 10000 : kind === WASTE ? Number(info.cost_with_vat) || 0 : cost
+      const dateKind = DATE_KINDS.includes(kind)
+      const { data, error: e } = await supabase.from('stock_writeoffs').update({
+        kind, quantity: n, reason: reason.trim(), unit_cost,
+        created_at: dateKind || (!DATE_KINDS.includes(record.kind) && date === dayOf(record)) ? record.created_at : at,
+        taken_by: kind === TAKEN ? who : null,
+        sold_to: kind === WHOLESALE ? who.trim() : kind === PROMO ? who.trim() || null : null,
+        unit_price: kind === TAKEN || kind === WHOLESALE || kind === SUPPLIER_RETURN ? unitPrice : null,
+        supplier_id: kind === SUPPLIER_RETURN ? supplier : null,
+        sold_date: dateKind ? date : null,
+        credited_at: kind === SUPPLIER_RETURN ? record.credited_at : null, credit_doc: kind === SUPPLIER_RETURN ? record.credit_doc : null,
+      }).eq('id', record.id).select('id')
+      setBusy(false)
+      if (e || !data?.length) { setError(e?.message || 'השינוי לא נשמר'); return }
+      onSaved?.(); onClose(); return
+    }
     // העלות נשמרת ברגע הרישום, כדי שהחישוב לא ישתנה אם מחיר הקנייה יתעדכן. בפחת היא נשמרת כולל מע״מ, בשאר ללא מע״מ
     const { error: e } = await supabase.from('stock_writeoffs').insert({
         product_id: picked.product_id, quantity: n, reason: reason.trim(), kind, created_at: at, created_by: user?.email || '',
@@ -133,11 +171,11 @@ export default function StockOut({ product = null, kind: initialKind = '', suppl
   return createPortal(
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal">
-        <h2>הוצאה מהמלאי</h2>
+        <h2>{record ? 'עריכת רישום מהמלאי' : 'הוצאה מהמלאי'}</h2>
         {picked ? (
           <div className="free-picked">
             <span><b>{picked.name}</b>{picked.sku ? ` · ${picked.sku}` : ''} <span className="cmp-sub">במלאי: {picked.stock}{info ? ` · עלות ללא מע״מ: ${cost ? ils(cost) : 'לא הוזנה'} · מחיר באתר: ${ils(Number(info.price) || 0)}` : ''}</span></span>
-            {!product && <button type="button" className="link-btn" onClick={() => setPicked(null)}>החלף</button>}
+            {!product && !record && <button type="button" className="link-btn" onClick={() => setPicked(null)}>החלף</button>}
           </div>
         ) : (
           <div className="field"><label>מוצר</label>
@@ -184,8 +222,8 @@ export default function StockOut({ product = null, kind: initialKind = '', suppl
         {done && <div className="cmp-sub pos" style={{ marginTop: 8 }}>✓ {done}</div>}
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>{done ? 'סגירה' : 'ביטול'}</button>
-          {!product && <button type="button" className="btn btn-ghost" disabled={busy || !kind} onClick={() => save(true)}>שמירה ועוד מוצר</button>}
-          <button type="button" className="btn btn-primary" disabled={busy || !kind} onClick={() => save(false)}>{busy ? 'שומר…' : 'שמירה'}</button>
+          {!product && !record && <button type="button" className="btn btn-ghost" disabled={busy || !kind} onClick={() => save(true)}>שמירה ועוד מוצר</button>}
+          <button type="button" className="btn btn-primary" disabled={busy || !kind} onClick={() => save(false)}>{busy ? 'שומר…' : record ? 'שמירת שינויים' : 'שמירה'}</button>
         </div>
       </div>
     </div>,

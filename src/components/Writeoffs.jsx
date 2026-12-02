@@ -17,6 +17,7 @@ export default function Writeoffs({ onCount, onChanged, kind = 'פחת' }) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
+  const [editRec, setEditRec] = useState(null) // רישום שנפתח לעריכה בלחיצה על השורה
   const [sort, onSort] = useSort({ key: 'date', dir: 'desc' })
 
   async function load() {
@@ -69,6 +70,7 @@ export default function Writeoffs({ onCount, onChanged, kind = 'פחת' }) {
       )}
 
       {open && <StockOut kind={kind} onClose={() => setOpen(false)} onSaved={() => { load(); onChanged?.() }} />}
+      {editRec && <StockOut record={editRec}  onClose={() => setEditRec(null)} onSaved={() => { load(); onChanged?.() }} />}
 
       <div className="table-wrap">
         <table className="data-table">
@@ -87,7 +89,7 @@ export default function Writeoffs({ onCount, onChanged, kind = 'פחת' }) {
           <tbody>
             {sorted.length === 0 && <tr><td className="empty-col" colSpan={taken ? 10 : 8}>{taken ? 'אין מוצרים שנלקחו' : 'אין פחת'}</td></tr>}
             {sorted.map(r => (
-              <tr key={r.id} style={{ cursor: 'default' }}>
+              <tr key={r.id} style={{ cursor: 'pointer' }} onClick={e => { if (!e.target.closest('a, button, input, select, form')) setEditRec(r) }}>
                 <td>{formatDateDots(r.created_at)}</td>
                 <td><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.products?.name || '—'}</a>{r.products?.sku && <div className="cmp-sub">{r.products.sku}</div>}</td>
                 <td>{Number(r.quantity)}</td>
