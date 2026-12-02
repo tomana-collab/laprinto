@@ -64,6 +64,7 @@ export default function Promos({ onCount, onChanged }) {
       <div className="table-wrap"><table className="data-table">
         <thead><tr><th>תאריך</th><th>מוצר</th><th>כמות</th><th>למי</th><th>הערה</th><th>עלות (ללא מע״מ)</th><th>מקור</th><th></th></tr></thead>
         <tbody>
+          {rows.length > 0 && <tr className="totals-row"><td colSpan={2}>סה״כ ({rows.length})</td><td>{units}</td><td></td><td></td><td className={total ? 'neg' : ''}>{total ? `−${ils(total)}` : '—'}</td><td colSpan={2}></td></tr>}
           {rows.length === 0 && <tr><td className="empty-col" colSpan={8}>אין קד״מ</td></tr>}
           {rows.map(r => (
             <tr key={r.id} style={{ cursor: r.raw ? 'pointer' : 'default' }} title={r.raw ? 'לחיצה פותחת לעריכה' : undefined} onClick={e => { if (r.raw && !e.target.closest('a, button, input, select, form')) setEditRec(r.raw) }}>

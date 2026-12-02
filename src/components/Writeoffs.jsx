@@ -87,6 +87,9 @@ export default function Writeoffs({ onCount, onChanged, kind = 'פחת' }) {
             <th></th>
           </tr></thead>
           <tbody>
+            {sorted.length > 0 && <tr className="totals-row">
+              <td colSpan={2}>סה״כ ({sorted.length})</td><td>{units}</td>{taken && <td></td>}<td></td><td></td>{taken && <td></td>}
+              <td className={taken ? 'pos' : 'neg'}>{total ? `${taken ? '+' : '−'}${ils(total)}` : '—'}</td><td colSpan={2}></td></tr>}
             {sorted.length === 0 && <tr><td className="empty-col" colSpan={taken ? 10 : 8}>{taken ? 'אין מוצרים שנלקחו' : 'אין פחת'}</td></tr>}
             {sorted.map(r => (
               <tr key={r.id} style={{ cursor: 'pointer' }} onClick={e => { if (!e.target.closest('a, button, input, select, form')) setEditRec(r) }}>

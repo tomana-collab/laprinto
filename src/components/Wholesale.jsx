@@ -112,6 +112,10 @@ export default function Wholesale({ onCount, onChanged }) {
             <th></th>
           </tr></thead>
           <tbody>
+            {sorted.length > 0 && <tr className="totals-row">
+              <td colSpan={3}>סה״כ ({sorted.length})</td><td>{sum(sorted, r => Number(r.quantity))}</td><td></td><td></td>
+              <td className="pos">{ils(sum(sorted, r => r.c.sale))}</td>
+              <td className={sum(sorted, r => r.c.profit || 0) >= 0 ? 'pos' : 'neg'}>{ils(sum(sorted, r => r.c.profit || 0))}</td><td colSpan={2}></td></tr>}
             {sorted.length === 0 && <tr><td className="empty-col" colSpan={10}>אין מכירות לסיטונאות</td></tr>}
             {sorted.map(r => (
               <tr key={r.id} style={{ cursor: 'pointer' }} onClick={e => { if (!e.target.closest('a, button, input, select, form')) setEditRec(r) }} title={r.created_by ? `נרשם ע״י ${r.created_by}` : undefined}>
