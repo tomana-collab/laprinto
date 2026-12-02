@@ -29,6 +29,7 @@ export default function Wholesale({ onCount }) {
   const [date, setDate] = useState(today)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [edit, setEdit] = useState(null) // עריכת מחיר בשורה: { id, price }
   const [only, setOnly] = useState('') // סינון הטבלה לפי קונה
   const [sort, onSort] = useSort({ key: 'date', dir: 'desc' })
 
@@ -71,6 +72,13 @@ export default function Wholesale({ onCount }) {
     // הקונה והתאריך נשארים, כדי להוסיף עוד מוצרים לאותה מכירה
     setPicked(null); setQ(''); setQty(1); setPrice('')
     load()
+  }
+  async function savePrice(r) {
+    setError('')
+    if (edit.price === '' || !(Number(edit.price) > 0)) { setError('הזן מחיר מכירה ליחידה'); return }
+    const { data, error: e } = await supabase.from('stock_writeoffs').update({ unit_price: Number(edit.price) }).eq('id', r.id).eq('kind', WHOLESALE).select('id')
+    if (e || !data?.length) { setError(e?.message || 'המחיר לא נשמר'); return }
+    setEdit(null); load()
   }
   async function remove(r) {
     if (!window.confirm(`למחוק את המכירה של "${r.products?.name}" ל${r.sold_to}? ${r.quantity} יח׳ יחזרו למלאי.`)) return
@@ -179,7 +187,14 @@ export default function Wholesale({ onCount }) {
                 <td><b>{r.sold_to}</b></td>
                 <td><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.products?.name || '—'}</a>{r.products?.sku && <div className="cmp-sub">{r.products.sku}</div>}</td>
                 <td>{Number(r.quantity)}</td>
-                <td>{ils(Number(r.unit_price))}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{edit?.id === r.id
+                  ? <form style={{ display: 'flex', gap: 4 }} onSubmit={e => { e.preventDefault(); savePrice(r) }}>
+                      <input type="number" min="0" step="0.01" autoFocus style={{ width: 90 }} value={edit.price}
+                        onChange={e => setEdit({ id: r.id, price: e.target.value })} onKeyDown={e => { if (e.key === 'Escape') setEdit(null) }} />
+                      <button type="submit" className="cmp-tool">שמירה</button>
+                      <button type="button" className="cmp-tool" onClick={() => setEdit(null)}>ביטול</button>
+                    </form>
+                  : <>{ils(Number(r.unit_price))} <button type="button" className="cmp-tool" title="עריכת המחיר ליחידה (ללא מע״מ)" onClick={() => setEdit({ id: r.id, price: String(Number(r.unit_price)) })}>✏️</button></>}</td>
                 <td>{r.c.unitCost ? ils(r.c.unitCost) : <span title="לא הוזנה עלות למוצר">—</span>}</td>
                 <td className="pos">{ils(r.c.sale)}</td>
                 <td>{r.c.profit === null ? <span title="לא הוזנה עלות למוצר">—</span> : <span className={r.c.profit >= 0 ? 'pos' : 'neg'}>{ils(r.c.profit)}</span>}</td>

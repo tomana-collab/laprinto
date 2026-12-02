@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
-import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, isGiveawayLine, noVat, expenseNoVat, expenseVat, expensesInRange } from '../lib/pricing'
+import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expenseVat, expensesInRange } from '../lib/pricing'
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
@@ -55,7 +55,7 @@ export default function GenericModule({ config, focusId = null }) {
     setRows(data)
     if (config.extraLoad) setExtra(await config.extraLoad(supabase))
     const base = config.rowFilter ? data.filter(config.rowFilter) : data
-    const fresh = groupOrders(base).find(g => g.wc_order_id && g.wc_order_id === editing?.wc_order_id)
+    const fresh = groupOrders(base).find(g => editing?.wc_order_id ? g.wc_order_id === editing.wc_order_id : g.id === editing?.id)
     if (fresh) setEditing(fresh)
   }
 
@@ -660,6 +660,7 @@ function OrderLines({ order, onChanged }) {
   const [engEdit, setEngEdit] = useState(null) // { id, text }
   const [replacing, setReplacing] = useState(null) // שורה שמחליפים לה את המוצר
   const replaced = replacedLineIds(lines)
+  const giveIds = giveawayLineIds(lines)
   // עריכת הנחת קופון לשורה (בש"ח או באחוזים). מחיר המכירה לפני ההנחה והעלות לא נערכים: הם נמשכים מההזמנה ומהמוצר.
   // מחיר ליחידה בשורה הוא אחרי קופון, ולכן הוא מחושב מחדש: (לפני הנחה − הנחה) / כמות. לא נדרס בסנכרון מהאתר (manual_fields ב-DB)
   const [lineEdit, setLineEdit] = useState(null) // { id, mode: 'ils' | 'pct', value }
@@ -702,13 +703,13 @@ function OrderLines({ order, onChanged }) {
   // שורת מוצר אחת בטבלה (משמשת גם לטבלת המוצרים שהוחלפו / לא סופקו)
   const renderLine = l => {
             const name = l.products?.name || l.product_name || '—'
-            const c = calcOrder({ lines: [l] }, replaced)
+            const c = calcOrder({ lines: [l] }, replaced, { giveIds })
             // מוצר שהוחלף / לא מסופק: הנתונים המקוריים נשארים לתצוגה (באפור וקו חוצה), אבל לא נספרים במכירה, בעלות ובמלאי
-            const give = isGiveawayLine(l) && !l.not_supplied // מתנה / קד"מ: העלות מוצגת באפור, נספרת בפחת וקד"מ ולא ברווח
+            const give = giveIds.has(l.id) && !l.not_supplied // מתנה / קד"מ: העלות מוצגת באפור, נספרת בפחת וקד"מ ולא ברווח
             const o = l.not_supplied || give ? calcOrder({ lines: [{ ...l, not_supplied: false }] }, new Set(), { raw: true }) : c
             const oProfit = o.cost === null ? null : Math.round((o.saleNoVat - o.cost) * 100) / 100
             const tip = give ? 'מתנה / קד״מ: לא נספר ברווח ההזמנה. העלות נספרת בפחת וקד״מ בדשבורד'
-              : replaced.has(l.id) ? 'הנתונים לפני ההחלפה. לא נספרים: המכירה עברה למוצר המחליף' : 'לא מסופק: לא נספר בעלות ובמלאי'
+              : replaced.has(l.id) ? 'הנתונים לפני ההחלפה. לא נספרים: המכירה עברה למוצר המחליף' : 'לא מסופק: היחידות חזרו למלאי והעלות לא נספרת. מה ששולם נשאר ברווח'
             const old = (counted, orig, text) => counted === orig ? null : <span className="ns-val" title={tip}>{text}</span>
             const href = wpProductEditUrl(l.products?.wc_product_id)
             return (
@@ -718,7 +719,7 @@ function OrderLines({ order, onChanged }) {
                   ? <a href="#" className={l.not_supplied ? 'ns-name' : ''} onClick={e => { e.preventDefault(); nav.openRecord('products', l.product_id) }}>{name}</a>
                   : <span className={l.not_supplied ? 'ns-name' : ''}>{name}</span>}{l.not_supplied && <span className="sup-stock sup-out_of_stock" style={{ marginInlineStart: 8 }} title={replaced.has(l.id) ? 'הוחלף במוצר אחר: המכירה עברה למוצר המחליף' : undefined}>{replaced.has(l.id) ? 'הוחלף' : 'לא לספק'}</span>}{l.manual_line && (l.replaces_line_id
                     ? <span className="sup-stock" style={{ marginInlineStart: 8 }} title="מחליף מוצר אחר בהזמנה: מחיר המכירה נמשך מהמוצר שהוחלף">מוצר מחליף</span>
-                    : <span className="sup-stock" style={{ marginInlineStart: 8 }} title="נוסף ידנית ללא חיוב">ללא חיוב</span>)}<div style={{ fontSize: 12.5, marginTop: 2 }}>
+                    : <span className="sup-stock" style={{ marginInlineStart: 8 }} title={giveIds.has(l.id) ? 'נוסף ידנית ללא חיוב' : 'נוסף במקום מוצר שלא סופק: העלות שלו יורדת מרווח ההזמנה'}>{giveIds.has(l.id) ? 'ללא חיוב' : 'במקום מוצר שלא סופק'}</span>)}<div style={{ fontSize: 12.5, marginTop: 2 }}>
                   {engEdit?.id === l.id ? (
                     <div>
                       <textarea rows={2} style={{ width: '100%' }} autoFocus placeholder="מה לחרוט על המוצר" value={engEdit.text} onChange={e => setEngEdit({ id: l.id, text: e.target.value })} />
@@ -740,12 +741,12 @@ function OrderLines({ order, onChanged }) {
                 <td>{Number(l.discount_amount) > 0 ? <span className="neg">−₪{l.discount_amount}</span> : '—'}</td>
                 <td>{old(c.sale, o.sale, `₪${o.sale}`) || `₪${c.sale}`}</td>
                 <td>{old(c.cost, o.cost, o.cost === null ? '—' : `₪${o.cost}`) || (c.cost === null ? <span title="המוצר לא מקושר או שלא הוזנה לו עלות">—</span> : `₪${c.cost}`)}</td>
-                <td>{l.not_supplied || give
+                <td>{replaced.has(l.id) || give
                   ? <span className="ns-val" title={tip}>{oProfit === null ? '—' : `₪${oProfit}`}</span>
                   : c.cost === null ? '—' : <span className={c.saleNoVat - c.cost >= 0 ? 'pos' : 'neg'}>₪{Math.round((c.saleNoVat - c.cost) * 100) / 100}</span>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {!l.not_supplied && <ReadyButton line={l} onChanged={onChanged} />}
-                  <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title={l.not_supplied ? 'להחזיר לסטטוס רגיל: המוצר יסופק' : 'לא לספק את המוצר הזה (הכסף וההזמנה לא משתנים)'} onClick={() => toggleSupplied(l)}>{l.not_supplied ? '↺ יסופק' : '✕ לא לספק'}</button>
+                  <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title={l.not_supplied ? 'להחזיר לסטטוס רגיל: המוצר יסופק' : 'לא לספק את המוצר הזה: חוזר למלאי, העלות שלו יורדת מהחישוב, ומה ששולם נשאר ברווח'} onClick={() => toggleSupplied(l)}>{l.not_supplied ? '↺ יסופק' : '✕ לא לספק'}</button>
                   {order.wc_order_id && !l.not_supplied && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="מחליף את המוצר באחר: המחיר ששולם, הקופון והחריטה עוברים מהמוצר הזה, והעלות מהמוצר החדש. המוצר הזה מסומן 'הוחלף'" onClick={() => setReplacing(l)}>🔁 החלף מוצר</button>}
                   {!replaced.has(l.id) && (storedBefore(l) > 0 || l.replaces_line_id) && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="עדכון הנחת קופון לשורה, בש״ח או באחוזים. המחיר והעלות נמשכים לבד" onClick={() => setLineEdit(lineEdit?.id === l.id ? null : { id: l.id, mode: 'ils', value: Number(l.discount_amount) || 0,
                     ...(l.replaces_line_id ? { unitBefore: Math.round(storedBefore(l) / (Number(l.quantity) || 1) * 100) / 100 } : {}) })}>{l.replaces_line_id ? '✏️ מחיר והנחה' : '✏️ הנחת קופון'}</button>}
@@ -794,8 +795,8 @@ function OrderLines({ order, onChanged }) {
     </div>
     {inactive.length > 0 && (
       <>
-        <b style={{ display: 'block', marginTop: 4 }}>מוצרים שהוזמנו והוחלפו</b>
-        <div className="cmp-sub">לתיעוד בלבד: לא נספרים במלאי ובעלות. מוצר שהוחלף לא נספר גם בכסף ובהכנסות (המכירה עברה למוצר המחליף)</div>
+        <b style={{ display: 'block', marginTop: 4 }}>מוצרים שהוזמנו והוחלפו / לא סופקו</b>
+        <div className="cmp-sub">לא יורדים מהמלאי ואין להם עלות. מוצר שלא סופק: מה ששולם עליו נשאר ברווח. מוצר שהוחלף: המכירה עברה למוצר המחליף</div>
         <div className="table-wrap ns-table" style={{ margin: '6px 0 12px' }}>
           <table className="data-table">
         <thead>
@@ -997,13 +998,14 @@ function OrderBreakdown({ order }) {
       {row('מוצרים (לפני הנחה)', `₪${c.before}`)}
       {c.discount > 0 && row(`הנחת קופון${order.coupons ? ` (${order.coupons})` : ''}`, `−₪${c.discount}`, 'neg')}
       {row('תשלום בפועל על המוצרים (אחרי קופון, בלי משלוח)', `₪${c.sale}`)}
+      {c.unsuppliedPaid > 0 && <div className="cmp-sub">מתוכם ₪{c.unsuppliedPaid} על מוצרים שלא סופקו: נשאר ברווח, בלי עלות (המוצרים חזרו למלאי)</div>}
       {hr}
       <div className="cmp-sub" style={{ margin: '2px 0 4px' }}>חישוב הרווח — הכל ללא מע״מ:</div>
       {row('מחיר המכירה ללא מע״מ', `₪${c.saleNoVat}`)}
-      {row('מחיר הקנייה ללא מע״מ, כולל הוצאות נלוות (ביום המכירה)', c.cost === null ? `חסרה עלות: ${c.missing.join(', ')}` : `−₪${c.cost}`, c.cost === null ? '' : 'neg')}
+      {row('מחיר הקנייה ללא מע״מ, כולל הוצאות נלוות של מה שסופק (ביום המכירה)', c.cost === null ? `חסרה עלות: ${c.missing.join(', ')}` : `−₪${c.cost}`, c.cost === null ? '' : 'neg')}
       {c.cost !== null && row('הפרש (מכירה פחות קנייה)', `₪${Math.round((c.saleNoVat - c.cost) * 100) / 100}`, '', true)}
       {row('הלקוח שילם על משלוח, ללא מע״מ', c.shippingNoVat ? `+₪${c.shippingNoVat}` : '₪0', c.shippingNoVat ? 'pos' : '')}
-      {row(order.shipping_company ? `עלות המשלוח שלנו ללא מע״מ (${order.shipping_company})` : c.shipEstimated ? `עלות המשלוח שלנו ללא מע״מ — ממוצע (לא נבחרה חברת שליחויות)` : 'עלות המשלוח שלנו (איסוף עצמי)', c.shipCost ? `−₪${c.shipCost}` : '₪0', c.shipCost ? 'neg' : '')}
+      {row(order.shipping_company ? `עלות המשלוח שלנו ללא מע״מ (${order.shipping_company})` : c.shipEstimated ? `עלות המשלוח שלנו ללא מע״מ — ממוצע (לא נבחרה חברת שליחויות)` : 'עלות המשלוח שלנו (אין משלוח)', c.shipCost ? `−₪${c.shipCost}` : '₪0', c.shipCost ? 'neg' : '')}
       {row(`עמלת סליקה ללא מע״מ (0.75% מ-₪${c.paid})`, `−₪${c.fee}`, 'neg')}
       {hr}
       {row('רווח', c.promoOnly ? '🎁 קד״מ: לא נספר ברווח' : c.profit === null ? '—' : `₪${c.profit} ללא מע״מ${c.shipEstimated ? ' (משלוח לפי ממוצע)' : ''}`, c.promoOnly || c.profit === null ? '' : (c.profit >= 0 ? 'pos' : 'neg'), true)}

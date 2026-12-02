@@ -36,6 +36,8 @@ const companyKey = label => SHIPPING_COMPANIES.find(c => c.label === label)?.key
 export function orderShipInfo(order) {
   const k = companyKey(order.shipping_company)
   if (k) return { cost: getCompanyCost(k), estimated: false }
+  // כל המוצרים סומנו "לא לספק": לא נשלח כלום, ולכן אין ממוצע
+  if (order.lines?.length && order.lines.every(l => l.not_supplied)) return { cost: 0, estimated: false }
   if (orderShips(order)) return { cost: SHIPPING_COST, estimated: true }
   return { cost: 0, estimated: false }
 }
@@ -91,19 +93,31 @@ export function replacedLineIds(lines) {
 // העלות שלו נספרת בנפרד ("פחת וקד״מ"), ומוחזרת כאן ב-giveCost
 export const isGiveawayLine = l => !!l.is_promo || (!!l.manual_line && !l.replaces_line_id && !(Number(l.total_amount) > 0))
 
+// מזהי שורות הקד"מ / מתנה בהזמנה (lines = כל שורות ההזמנה).
+// אם יש מוצר ששולם עליו, סומן "לא לספק" ולא הוחלף — מוצרים שנוספו בלי חיוב באים במקומו, ולכן הם לא מתנה: העלות שלהם יורדת מרווח ההזמנה
+export function giveawayLineIds(lines) {
+  const replaced = replacedLineIds(lines)
+  const unsupplied = (lines || []).some(l => l.not_supplied && !l.is_promo && !replaced.has(l.id) && Number(l.total_amount) > 0)
+  return new Set((lines || []).filter(l => l.is_promo || (!unsupplied && isGiveawayLine(l))).map(l => l.id))
+}
+
+// opts.giveIds = מזהי שורות הקד"מ של ההזמנה המלאה (כשמחשבים שורה בודדת מתוך הזמנה)
 // replaced = מזהי שורות שהוחלפו (כשמחשבים שורה בודדת מתוך הזמנה). ברירת מחדל: מחושב מהשורות עצמן
 // opts.raw = בלי להוציא קד"מ (לתצוגת הנתונים המקוריים של שורה)
 export function calcOrder(order, replaced, opts = {}) {
   const all = order.lines || [order]
   // (בודק שזה Set: calcOrder נקרא גם דרך .map, שמעביר אינדקס כפרמטר שני)
   const skip = replaced instanceof Set ? replaced : replacedLineIds(all)
-  const give = opts.raw ? [] : all.filter(l => isGiveawayLine(l) && !l.not_supplied)
+  const giveaways = opts.giveIds || giveawayLineIds(all)
+  const give = opts.raw ? [] : all.filter(l => giveaways.has(l.id) && !l.not_supplied)
   const giveIds = new Set(give.map(l => l.id))
   const sold = all.filter(l => !skip.has(l.id) && !giveIds.has(l.id))
   const lines = all.filter(l => !giveIds.has(l.id))
   const giveCost = r2(give.reduce((a, l) => a + (lineCost(l) || 0), 0))
   const promoOnly = give.length > 0 && lines.every(l => l.not_supplied)
   const sale = r2(sold.reduce((a, l) => a + (Number(l.total_amount) || 0), 0))
+  // שולם על מוצרים שלא סופקו ולא הוחלפו: נשאר במכירה וברווח, והעלות שלהם 0
+  const unsuppliedPaid = r2(sold.filter(l => l.not_supplied).reduce((a, l) => a + (Number(l.total_amount) || 0), 0))
   const discount = r2(sold.reduce((a, l) => a + (Number(l.discount_amount) || 0), 0))
   const shipping = r2(Number(order.shipping_total) || 0)
   const paid = r2(sale + shipping)
@@ -118,7 +132,7 @@ export function calcOrder(order, replaced, opts = {}) {
   const cost = missing.length ? null : r2(costs.reduce((a, c) => a + c, 0))
   return {
     sale, discount, before: r2(sale + discount), shipping, paid, saleNoVat, shippingNoVat, paidNoVat: r2(saleNoVat + shippingNoVat),
-    fee, shipCost, shipEstimated, cost, missing, giveCost, promoOnly,
+    fee, shipCost, shipEstimated, cost, missing, giveCost, promoOnly, unsuppliedPaid,
     // cost / giveCost ללא מע״מ. רווח המוצרים בלבד (בלי משלוח ועמלה): saleNoVat − cost
     profit: cost === null ? null : r2(saleNoVat + shippingNoVat - cost - fee - shipCost),
   }

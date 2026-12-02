@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { formatDate, formatDateTime, isCountedOrder, FINANCE_START } from '../lib/format'
-import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, WHOLESALE, calcWholesale, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
+import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, giveawayLineIds, WHOLESALE, calcWholesale, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
 import { groupOrders } from '../lib/orders'
 import { loadSimpleStock } from '../components/SimpleStock'
 import { useNav } from '../contexts/NavContext'
@@ -108,7 +108,9 @@ export default function Dashboard() {
   const inPeriod = o => { const d = String(o.order_date || '').slice(0, 10); return d >= from && (!to || d < to) }
   const periodSales = sales.filter(inPeriod)
   // קד"מ / ללא חיוב (הזמנת קד"מ, או מוצר שנוסף להזמנה בלי חיוב) לא נכנסים לרווח על ההזמנות — העלות שלהם בקובייה נפרדת
-  const isGiveaway = l => l.is_promo || (l.manual_line && !l.replaces_line_id && !(Number(l.total_amount) > 0))
+  // (נבדק מול ההזמנה המלאה: מוצר שנוסף במקום מוצר שלא סופק הוא לא מתנה, והעלות שלו יורדת מרווח ההזמנה)
+  const giveIds = new Set(groupOrders(periodSales).flatMap(g => [...giveawayLineIds(g.lines)]))
+  const isGiveaway = l => giveIds.has(l.id)
   const giveLines = periodSales.filter(l => isGiveaway(l) && !l.not_supplied)
   // עלות ללא מע״מ (מחיר הקנייה נשמר כולל מע״מ)
   const lineCostOf = l => unitCostAtSale(l) > 0 ? (unitCostAtSale(l) / (1 + VAT_RATE) + (Number(l.products?.extra_expenses) || 0)) * (Number(l.quantity) || 0) : null
