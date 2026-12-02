@@ -30,3 +30,6 @@ export function shelfCost(lotList, units, fallbackUnit) {
   if (left > 0) cost += left * (Number(fallbackUnit) || 0)
   return Math.round(cost * 100) / 100
 }
+
+// ספירת מלאי: מלאי הפתיחה שצריך לשמור כדי שהכמות הפיזית במחסן (לפני ההזמנות הפתוחות) תהיה actual. s = שורה מ-product_stock
+export const openingForCount = (s, actual) => Number(actual) - s.received + s.sold - s.reserved + s.writeoff

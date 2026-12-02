@@ -4,7 +4,7 @@ import { useNav } from '../contexts/NavContext'
 import { useSort, sortRows, SortTh } from '../lib/sort'
 import { useLiveReload } from '../lib/useLive'
 import ExportButtons from '../components/ExportButtons'
-import { buildLots, shelfCost } from '../lib/stockValue'
+import { buildLots, shelfCost, openingForCount } from '../lib/stockValue'
 import LiveStatus from '../components/LiveStatus'
 import SimpleStock from '../components/SimpleStock'
 import Writeoffs from '../components/Writeoffs'
@@ -85,7 +85,7 @@ export default function Inventory() {
   // ספירת מלאי: המשתמש מזין כמה יש בפועל, ואנחנו מחשבים מלאי פתיחה כך שהמלאי הנוכחי יתאים
   async function saveCount(row, actual, min) {
     // הספירה היא מה שיש פיזית במחסן; הזמנות פתוחות שמורות (reserved) יורדות ממנו בתצוגה
-    const opening = Number(actual) - row.received + row.sold - row.reserved
+    const opening = openingForCount(row, actual)
     const { error: e } = await supabase.from('products').update({ opening_stock: opening, stock_min: Number(min) || 0 }).eq('id', row.id)
     if (e) { setError(e.message); return }
     setCounting(null); load()
@@ -98,7 +98,7 @@ export default function Inventory() {
     if (!window.confirm(`לעדכן את המלאי של ${changed.length} מוצרים לפי הספירה?`)) return
     setSavingCount(true)
     const results = await Promise.all(changed.map(r =>
-      supabase.from('products').update({ opening_stock: Number(counts[r.id]) - r.received + r.sold - r.reserved + r.writeoff }).eq('id', r.id)))
+      supabase.from('products').update({ opening_stock: openingForCount(r, counts[r.id]) }).eq('id', r.id)))
     setSavingCount(false)
     const failed = results.find(x => x.error)
     if (failed) { setError(failed.error.message); return }

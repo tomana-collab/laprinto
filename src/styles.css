@@ -925,3 +925,8 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .ledger-table tr.sel td{ background:color-mix(in srgb, var(--teal) 7%, transparent); }
 .ledger-bulk{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 14px; margin:0 0 12px; border:1px solid color-mix(in srgb, var(--teal) 35%, var(--line)); border-radius:12px; background:var(--teal-soft); font-size:13.5px; }
 .ledger-bulk input, .ledger-bulk select{ font-family:inherit; font-size:13px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; background:var(--paper); color:var(--ink); }
+
+/* המלאי בתוך חלון המוצר */
+.stock-box{ display:flex; align-items:center; gap:10px; min-height:42px; }
+.stock-box > b{ font-size:22px; }
+.stock-box > input{ max-width:110px; }

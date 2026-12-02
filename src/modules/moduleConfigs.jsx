@@ -154,7 +154,6 @@ export const MODULES = {
       { key: 'supplier_url', label: 'קישור למוצר באתר הספק', type: 'text', link: 'צפייה במוצר אצל הספק' },
       { key: 'cost', label: 'עלות ליחידה מהספק (₪, לפני מע"מ)', type: 'number' },
       { key: 'supplier_discount_percent', label: 'הנחת ספק (%)', type: 'number', default: 0 },
-      { key: 'extra_expenses', label: 'הוצאות נלוות ליחידה (₪)', type: 'number' },
       { key: 'price', label: 'מחיר מכירה באתר (₪) — מסונכרן מהאתר', type: 'number' },
       { key: 'product_url', label: 'קישור למוצר באתר', type: 'text', link: 'צפייה במוצר באתר' },
       { key: 'notes', label: 'הערות', type: 'textarea' },
@@ -227,11 +226,11 @@ export const MODULES = {
           : `₪${row.price}`
       ) },
       // רווח מיד אחרי המחיר באתר
-      // רווח נטו ליחידה ללא מע״מ: מחיר באתר ללא מע״מ פחות מחיר קנייה ללא מע״מ (אחרי הנחת ספק), הוצאות נלוות ועמלת סליקה. בלי משלוח.
+      // רווח נטו ליחידה ללא מע״מ: מחיר באתר ללא מע״מ פחות מחיר קנייה ללא מע״מ (אחרי הנחת ספק) ועמלת סליקה. בלי משלוח.
       // מחושב ב-DB (profit). מוצר בלי עלות: "—" (אחרת היה נראה כאילו כל המחיר רווח)
       { key: 'profit', label: 'רווח נטו ללא מע״מ (בלי משלוח)', sortValue: row => Number(row.cost) > 0 ? Number(row.profit) : -Infinity,
         render: row => Number(row.cost) > 0
-          ? <span className={row.profit >= 0 ? 'pos' : 'neg'} title={`מחיר באתר ללא מע״מ ₪${noVat(row.price)} − מחיר קנייה ללא מע״מ ₪${row.cost_after_discount ?? row.cost}${Number(row.extra_expenses) ? ` − הוצאות נלוות ₪${row.extra_expenses}` : ''} − עמלת סליקה ₪${row.clearing_fee} (ללא מע״מ)`}><b>₪{row.profit}</b> <small className="cmp-sub">ללא מע״מ</small></span>
+          ? <span className={row.profit >= 0 ? 'pos' : 'neg'} title={`מחיר באתר ללא מע״מ ₪${noVat(row.price)} − מחיר קנייה ללא מע״מ ₪${row.cost_after_discount ?? row.cost} − עמלת סליקה ₪${row.clearing_fee} (ללא מע״מ)`}><b>₪{row.profit}</b> <small className="cmp-sub">ללא מע״מ</small></span>
           : <span className="cmp-sub" title="לא הוזנה עלות למוצר">אין עלות</span> },
       { key: 'clearing_fee', label: 'עמלת סליקה (ללא מע״מ)', render: row => Number(row.cost) > 0 ? `₪${row.clearing_fee}` : '—' },
       { key: 'margin_percent', label: 'מרווח (מהמחיר ללא מע״מ)', sortValue: row => Number(row.cost) > 0 ? Number(row.margin_percent) : -Infinity, render: row => Number(row.cost) > 0 ? `${row.margin_percent}%` : '—' },

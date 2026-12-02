@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { calcProduct, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
 
-// מחשבון רווח ללא מע״מ: מחיר מכירה ללא מע״מ → כמה נשאר אחרי מחיר הקנייה ללא מע״מ (אחרי הנחת ספק), הוצאות נלוות ועמלת סליקה.
+// מחשבון רווח ללא מע״מ: מחיר מכירה ללא מע״מ → כמה נשאר אחרי מחיר הקנייה ללא מע״מ (אחרי הנחת ספק) ועמלת סליקה.
 // בלי משלוח. אפשר לבחור מוצר (העלות נמשכת ממנו) או להזין עלות ידנית. אותה נוסחה כמו ברווחיות המוצרים (lib/pricing)
 const r2 = n => Math.round(n * 100) / 100
 const ils = n => `₪${r2(n).toLocaleString('he-IL', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
@@ -15,11 +15,10 @@ export default function ProfitCalc() {
   const [coupon, setCoupon] = useState('')
   const [cost, setCost] = useState('')
   const [disc, setDisc] = useState('')
-  const [extra, setExtra] = useState('')
   const [target, setTarget] = useState('80') // רווח יעד ליחידה, ללא מע״מ
 
   useEffect(() => {
-    supabase.from('products').select('id, name, sku, cost, supplier_discount_percent, extra_expenses, price, wc_product_id, wc_parent_id')
+    supabase.from('products').select('id, name, sku, cost, supplier_discount_percent, price, wc_product_id, wc_parent_id')
       .eq('status', 'פעיל').order('name')
       .then(({ data }) => {
         const parents = new Set((data || []).map(p => p.wc_parent_id).filter(Boolean)) // מוצר ראשי של וריאציות — רק הוריאציות
@@ -33,22 +32,21 @@ export default function ProfitCalc() {
     setPicked(p); setQ('')
     setCost(p.cost ? String(p.cost) : '')
     setDisc(p.supplier_discount_percent ? String(p.supplier_discount_percent) : '')
-    setExtra(p.extra_expenses ? String(p.extra_expenses) : '')
     setPrice(p.price ? String(p.price) : '')
   }
-  function clear() { setPicked(null); setPrice(''); setCoupon(''); setCost(''); setDisc(''); setExtra(''); setTarget('80') }
+  function clear() { setPicked(null); setPrice(''); setCoupon(''); setCost(''); setDisc(''); setTarget('80') }
 
   const sale = Number(price) || 0
   const couponAmt = r2(sale * (Number(coupon) || 0) / 100)
   const paid = r2(sale - couponAmt) // מה שהלקוח משלם בפועל (כולל מע"מ)
-  const c = useMemo(() => calcProduct({ cost, supplier_discount_percent: disc, extra_expenses: extra, price: paid }), [cost, disc, extra, paid])
+  const c = useMemo(() => calcProduct({ cost, supplier_discount_percent: disc, price: paid }), [cost, disc, paid])
   // מחיר מינימלי בלי הפסד: המחיר שבו הרווח 0 (העמלה היא אחוז מהמחיר)
-  const breakEven = r2((c.costAfterDiscount + c.extra) / (1 / (1 + VAT_RATE) - CLEARING_RATE))
+  const breakEven = r2((c.costAfterDiscount) / (1 / (1 + VAT_RATE) - CLEARING_RATE))
   const ready = sale > 0 && Number(cost) > 0
   // מחיר מכירה מומלץ (כולל מע״מ, כמו באתר, לפני קופון): המחיר שבו נשאר בדיוק רווח היעד אחרי הכל
   const couponPct = Math.min(Number(coupon) || 0, 99.9)
   const targetNum = Number(target) || 0
-  const recPaid = (c.costAfterDiscount + c.extra + targetNum) / (1 / (1 + VAT_RATE) - CLEARING_RATE)
+  const recPaid = (c.costAfterDiscount + targetNum) / (1 / (1 + VAT_RATE) - CLEARING_RATE)
   const recommended = Math.ceil(recPaid / (1 - couponPct / 100))
   const gap = sale > 0 ? r2(sale - recommended) : null
 
@@ -63,7 +61,7 @@ export default function ProfitCalc() {
     <div>
       <div className="module-head"><h2>🧮 מחשבון רווח</h2></div>
       <div className="cmp-sub" style={{ marginBottom: 14 }}>
-        מכניסים מחיר מכירה ורואים כמה נשאר אחרי עלות הקנייה, הוצאות נלוות ועמלת סליקה — הכל ללא מע״מ. בלי משלוח. אפשר לבחור מוצר כדי למשוך את העלות שלו, או להזין ידנית.
+        מכניסים מחיר מכירה ורואים כמה נשאר אחרי עלות הקנייה ועמלת סליקה — הכל ללא מע״מ. בלי משלוח. אפשר לבחור מוצר כדי למשוך את העלות שלו, או להזין ידנית.
       </div>
 
       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -90,7 +88,6 @@ export default function ProfitCalc() {
           <div className="field"><label>הנחת קופון (%, לא חובה)</label><input type="number" min="0" max="100" step="0.1" value={coupon} onChange={e => setCoupon(e.target.value)} /></div>
           <div className="field"><label>עלות קנייה ליחידה (₪, לפני מע״מ)</label><input type="number" min="0" step="0.01" value={cost} onChange={e => setCost(e.target.value)} /></div>
           <div className="field"><label>הנחת ספק (%)</label><input type="number" min="0" max="100" step="0.1" value={disc} onChange={e => setDisc(e.target.value)} /></div>
-          <div className="field"><label>הוצאות נלוות ליחידה (₪, אריזה וכו׳)</label><input type="number" min="0" step="0.01" value={extra} onChange={e => setExtra(e.target.value)} /></div>
           <div className="field"><label>רווח יעד ליחידה (₪, ללא מע״מ)</label><input type="number" min="0" step="1" value={target} onChange={e => setTarget(e.target.value)} /></div>
         </div>
 
@@ -101,7 +98,6 @@ export default function ProfitCalc() {
           {hr}
           {row('מחיר מכירה ללא מע״מ', ils(c.priceNoVat))}
           {row('מחיר קנייה ללא מע״מ (אחרי הנחת ספק)', `−${ils(c.costAfterDiscount)}`, 'neg')}
-          {c.extra > 0 && row('הוצאות נלוות', `−${ils(c.extra)}`, 'neg')}
           {row('עמלת סליקה ללא מע״מ (0.75%)', `−${ils(c.clearingFee)}`, 'neg')}
           {hr}
           {row('רווח', ready ? `${ils(c.profit)} ללא מע״מ` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '', true)}

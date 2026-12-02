@@ -6,6 +6,7 @@ import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLi
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
+import ProductStock from '../components/ProductStock'
 import ReadyButton from '../components/ReadyButton'
 import { isCountedOrder, ORDER_STATUS_LABELS, FINANCE_START, formatDate, formatDateDots } from '../lib/format'
 import { useNav } from '../contexts/NavContext'
@@ -427,6 +428,7 @@ export default function GenericModule({ config, focusId = null }) {
           onCancel={() => setEditing(null)}
           onSave={handleSave}
           onOrderChanged={reloadOpenOrder}
+          onStockChanged={load}
           onDelete={editing.id ? () => handleDelete(editing.id) : null}
         />
       )}
@@ -741,7 +743,7 @@ function OrderLines({ order, onChanged }) {
     <div className="table-wrap" style={{ margin: '12px 0' }}>
       <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ, כולל הוצאות נלוות">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
         <tbody>
           {active.map(renderLine)}
@@ -756,7 +758,7 @@ function OrderLines({ order, onChanged }) {
         <div className="table-wrap ns-table" style={{ margin: '6px 0 12px' }}>
           <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ, כולל הוצאות נלוות">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
             <tbody>{inactive.map(renderLine)}</tbody>
           </table>
@@ -958,7 +960,7 @@ function OrderBreakdown({ order }) {
       {hr}
       <div className="cmp-sub" style={{ margin: '2px 0 4px' }}>חישוב הרווח — הכל ללא מע״מ:</div>
       {row('מחיר המכירה ללא מע״מ', `₪${c.saleNoVat}`)}
-      {row('מחיר הקנייה ללא מע״מ, כולל הוצאות נלוות של מה שסופק (ביום המכירה)', c.cost === null ? `חסרה עלות: ${c.missing.join(', ')}` : `−₪${c.cost}`, c.cost === null ? '' : 'neg')}
+      {row('מחיר הקנייה ללא מע״מ של מה שסופק (ביום המכירה)', c.cost === null ? `חסרה עלות: ${c.missing.join(', ')}` : `−₪${c.cost}`, c.cost === null ? '' : 'neg')}
       {c.cost !== null && row('הפרש (מכירה פחות קנייה)', `₪${Math.round((c.saleNoVat - c.cost) * 100) / 100}`, '', true)}
       {row('הלקוח שילם על משלוח, ללא מע״מ', c.shippingNoVat ? `+₪${c.shippingNoVat}` : '₪0', c.shippingNoVat ? 'pos' : '')}
       {row(order.shipping_company ? `עלות המשלוח שלנו ללא מע״מ (${order.shipping_company})` : c.shipEstimated ? `עלות המשלוח שלנו ללא מע״מ — ממוצע (לא נבחרה חברת שליחויות)` : 'עלות המשלוח שלנו (אין משלוח)', c.shipCost ? `−₪${c.shipCost}` : '₪0', c.shipCost ? 'neg' : '')}
@@ -1102,7 +1104,6 @@ function ProductBreakdown({ form }) {
     <div className="summary-card" style={{ display: 'block', margin: '12px 0' }}>
       {row('מחיר מכירה ללא מע״מ', `₪${c.priceNoVat}`)}
       {row('מחיר קנייה ללא מע״מ (אחרי הנחת ספק)', `−₪${c.costAfterDiscount}`, 'neg')}
-      {c.extra > 0 && row('הוצאות נלוות', `−₪${c.extra}`, 'neg')}
       {row('עמלת סליקה ללא מע״מ (0.75%)', `−₪${c.clearingFee}`, 'neg')}
       <div className="cmp-sub">לידיעה: מחיר קנייה כולל מע״מ ₪{c.costWithVat}</div>
       <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '6px 0' }} />
@@ -1111,7 +1112,7 @@ function ProductBreakdown({ form }) {
   )
 }
 
-export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged, title, error }) {
+export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged, onStockChanged, title, error }) {
   // שדות manualOnly (מסונכרנים מהאתר) לא ניתנים לעריכה בהזמנת אתר
   const fieldsFor = config.fields.filter(f => !(f.manualOnly && initial.wc_order_id))
   const [form, setForm] = useState(() => {
@@ -1132,7 +1133,8 @@ export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrder
 
         <div className="fields-grid">
         {fieldsFor.map(fld => (
-          <div className={`field${fld.type === 'textarea' || fld.type === 'file' || fld.link ? ' full' : ''}`} key={fld.key}>
+          <Fragment key={fld.key}>
+          <div className={`field${fld.type === 'textarea' || fld.type === 'file' || fld.link ? ' full' : ''}`}>
             <label>{fld.label}</label>
             {fld.type === 'textarea' ? (
               <textarea value={form[fld.key]} onChange={e => set(fld.key, e.target.value)} />
@@ -1163,6 +1165,9 @@ export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrder
               />
             )}
           </div>
+          {/* המלאי ליד שם המוצר */}
+          {config.isProduct && initial.id && fld.key === 'name' && <ProductStock product={initial} onChanged={onStockChanged} />}
+          </Fragment>
         ))}
         </div>
 
