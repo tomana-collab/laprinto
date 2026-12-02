@@ -84,7 +84,10 @@ export default function Ledger() {
   const unmarked = mine.filter(r => !r.payment_status)
   const paidInMonth = scope.filter(r => isPaidAny(r) && inMonth(r, 'paid'))
   const waiting = mine.filter(r => !delivered(r))
-  const monthName = month ? new Date(`${month}-01T12:00:00`).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }) : 'כל החודשים'
+  const monthLabel = m => new Date(`${m}-01T12:00:00`).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' })
+  const monthName = month ? monthLabel(month) : 'כל החודשים'
+  // החודש הנוכחי וכל חודש שיש בו תעודה או תשלום, מהחדש לישן
+  const months = [...new Set([today(), ...all.flatMap(r => [r.doc_date, r.paid_at])].filter(Boolean).map(d => String(d).slice(0, 7)))].sort().reverse()
 
   // סימון מרובה: רק תעודות שמוצגות עכשיו
   const picked = rows.filter(r => sel.has(r.id))
@@ -117,10 +120,6 @@ export default function Ledger() {
       <div className="module-head">
         <h2>🏢 ספקים</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span className="head-month">
-            <input type="month" value={month} onChange={e => setMonth(e.target.value)} />
-            {month && <button type="button" className="link-btn" onClick={() => setMonth('')}>כל החודשים</button>}
-          </span>
           <ExportButtons name="sapakim" title={`ספקים · ${monthName}${supplier ? ` · ${suppliers.find(s => s.id === supplier)?.name || ''}` : ''}`} getData={() => ({
             headers: ['תאריך', 'ספק', 'מס׳ תעודה', 'אספקה', 'לפני מע״מ', 'מע״מ', 'כולל מע״מ', 'תשלום', 'שולם', 'פתוח', 'מתי שולם', 'איך שולם', 'אסמכתא', 'מי שילם', 'נבדק מול כרטסת'],
             rows: rows.map(r => [formatDateDots(r.doc_date), supName(r), r.doc_number || '', delivered(r) ? 'נקלט' : 'בהמתנה לאספקה', r2(receiptNet(r)), r2(receiptGross(r) - receiptNet(r)), receiptGross(r),
@@ -131,6 +130,10 @@ export default function Ledger() {
       {error && <div className="err-inline">{error}</div>}
 
       <div className="cmp-filters">
+        <select value={month} onChange={e => setMonth(e.target.value)}>
+          <option value="">כל החודשים</option>
+          {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
+        </select>
         <select value={supplier} onChange={e => setSupplier(e.target.value)}>
           <option value="">כל הספקים</option>
           {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}

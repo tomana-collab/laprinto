@@ -262,7 +262,7 @@ export default function Receipts({ focusId }) {
                 <td>{sorted.reduce((a, r) => a + r.stock_receipt_items.length, 0)}</td>
                 <td>{sorted.reduce((a, r) => a + units(r), 0)}</td>
                 <td>{money(sorted.reduce((a, r) => a + total(r), 0))}</td>
-                <td>{money(sorted.reduce((a, r) => a + withVat(total(r)), 0))}</td>
+                <td>{money(sorted.reduce((a, r) => a + gross(r), 0))}</td>
               </tr>
             )}
             {sorted.length === 0 && <tr><td className="empty-col" colSpan={11}>{needle || payFilter !== 'all' ? 'לא נמצאו תעודות מתאימות' : 'אין תעודות עדיין'}</td></tr>}
