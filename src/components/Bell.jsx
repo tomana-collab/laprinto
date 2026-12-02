@@ -9,6 +9,8 @@ import { NOTIFICATIONS_CHANGED } from '../pages/Notifications'
 
 // פעמון עליון: כל מה שדורש טיפול. הזמנות שחסר בהן מחיר קנייה, משימות פתוחות והודעות שלא נקראו.
 const URGENT = 'גבוהה'
+// הזמנות מלפני התאריך הזה (ספטמבר והקודמים) לא מוצגות בפעמון
+const FROM = '2026-10-01'
 
 export default function Bell({ onOpenPage }) {
   const { openRecord } = useNav()
@@ -23,7 +25,7 @@ export default function Bell({ onOpenPage }) {
       supabase.from('tasks').select('id, title, priority, due_date, status').neq('status', 'הושלם').order('due_date', { ascending: true, nullsFirst: false }).limit(50),
       supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null),
     ])
-    const groups = groupOrders((o.data || []).filter(cfg.rowFilter))
+    const groups = groupOrders((o.data || []).filter(cfg.rowFilter)).filter(g => String(g.order_date || '').slice(0, 10) >= FROM)
     const orders = []
     for (const g of groups) {
       const c = calcOrder(g)
