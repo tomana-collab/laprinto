@@ -131,7 +131,7 @@ export default function Dashboard() {
   const takenCost = taken.reduce((a, w) => a + (w.cost || 0), 0)
   const takenNoCost = taken.filter(w => w.profit === null).length
   const takenUnits = periodTaken.reduce((a, w) => a + Number(w.quantity), 0)
-  // נמכר לסיטונאות: נספר בחודש של תאריך המכירה (גם אם נרשם או שולם בחודש אחר). המחיר והעלות ללא מע״מ. מכירה של מוצר בלי עלות נספרת בהכנסות ולא ברווח
+  // נמכר לסיטונאות: נספר בחודש של תאריך המכירה, גם אם נרשם בחודש אחר. כל מכירה נחשבת ששולמה. המחיר והעלות ללא מע״מ. מכירה של מוצר בלי עלות נספרת בהכנסות ולא ברווח
   const periodWholesale = writeoffs.filter(w => w.kind === WHOLESALE && wholesaleDay(w) >= from && (!to || wholesaleDay(w) < to))
   const wholesale = periodWholesale.map(calcWholesale)
   const wholesaleUnits = periodWholesale.reduce((a, w) => a + Number(w.quantity), 0)

@@ -13,7 +13,7 @@ const KINDS = [
   { k: WASTE, icon: '🗑️', label: 'פחת', hint: 'נשבר, נפל, פגום או אבד. העלות נספרת כהפסד.' },
   { k: PROMO, icon: '🎁', label: 'קד״מ', hint: 'מתנה או חלוקה בלי חיוב, בלי לפתוח הזמנה. העלות נספרת ב"פחת וקד״מ".' },
   { k: TAKEN, icon: '🙋', label: 'נלקח בעלות', hint: 'לקחנו ושילמנו מחיר עלות. התשלום נספר בהכנסות, וברווח רק ההפרש מהעלות.' },
-  { k: WHOLESALE, icon: '🏬', label: 'סיטונאות', hint: 'נמכר לסוחר. נספר בהכנסות, ברווח ובמע״מ.' },
+  { k: WHOLESALE, icon: '🏬', label: 'סיטונאות', hint: 'נמכר לסוחר וכבר שולם. נספר בהכנסות, ברווח ובמע״מ של החודש שבתאריך.' },
 ]
 const REASONS = {
   [WASTE]: ['נשבר', 'נפל', 'פגום מהספק', 'אבד', 'שימוש עצמי / מתנה'],
@@ -37,7 +37,6 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
   const [who, setWho] = useState('') // מי לקח / למי נמכר / למי ניתן
   const [price, setPrice] = useState('')
   const [date, setDate] = useState(today)
-  const [paidDate, setPaidDate] = useState('') // סיטונאות: ריק = עוד לא שולם
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
@@ -63,7 +62,7 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
   const unitPrice = kind === TAKEN && price === '' ? cost : Number(price)
   const calc = info && n > 0 && (kind === TAKEN || (kind === WHOLESALE && Number(price) > 0)) ? calcWholesale({ quantity: n, unit_price: unitPrice, unit_cost: cost }) : null
 
-  function switchKind(k) { setKind(k); setReason(''); setWho(''); setPrice(''); setPaidDate(''); setError(''); setDone('') }
+  function switchKind(k) { setKind(k); setReason(''); setWho(''); setPrice(''); setError(''); setDone('') }
 
   async function save(more) {
     setError(''); setDone('')
@@ -77,7 +76,6 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
     if (kind === WHOLESALE && !who.trim()) { setError('כתוב למי נמכר'); return }
     if (kind === WHOLESALE && !(Number(price) > 0)) { setError('הזן מחיר מכירה ליחידה'); return }
     if (!date || date > today()) { setError('התאריך לא תקין'); return }
-    if (kind === WHOLESALE && paidDate > today()) { setError('תאריך התשלום לא יכול להיות עתידי. אם עוד לא שולם, השאר ריק'); return }
     const at = date === today() ? new Date().toISOString() : new Date(`${date}T12:00:00`).toISOString()
     setBusy(true)
     // העלות נשמרת ברגע הרישום, כדי שהחישוב לא ישתנה אם מחיר הקנייה יתעדכן. בפחת היא נשמרת כולל מע״מ, בשאר ללא מע״מ
@@ -86,7 +84,7 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
         unit_cost: kind === WASTE ? Number(info.cost_with_vat) || 0 : cost,
         ...(kind === TAKEN ? { taken_by: who, unit_price: unitPrice } : {}),
         ...(kind === PROMO ? { sold_to: who.trim() || null } : {}),
-        ...(kind === WHOLESALE ? { sold_to: who.trim(), unit_price: unitPrice, sold_date: date, paid_date: paidDate || null } : {}),
+        ...(kind === WHOLESALE ? { sold_to: who.trim(), unit_price: unitPrice, sold_date: date } : {}),
       })
     setBusy(false)
     if (e) { setError(e.message); return }
@@ -132,10 +130,7 @@ export default function StockOut({ product = null, kind: initialKind = '', buyer
           <div className="cmp-sub" style={{ marginBottom: 12 }}>{def.hint}</div>
           <div className="fields-grid">
             <div className="field"><label>כמות</label><input type="number" min="1" step="1" max={picked?.stock} value={qty} onChange={e => setQty(e.target.value)} /></div>
-            <div className="field"><label>{kind === WHOLESALE ? 'תאריך מכירה (קובע את החודש)' : 'תאריך'}</label><input type="date" max={today()} value={date} onChange={e => setDate(e.target.value)} /></div>
-            {kind === WHOLESALE && <div className="field"><label>תאריך תשלום (ריק = עוד לא שולם)</label>
-              <input type="date" max={today()} value={paidDate} onChange={e => setPaidDate(e.target.value)} />
-              {date && paidDate !== date && <button type="button" className="link-btn" onClick={() => setPaidDate(date)}>שולם ביום המכירה</button>}</div>}
+            <div className="field"><label>{kind === WHOLESALE ? 'נמכר ושולם בתאריך' : 'תאריך'}</label><input type="date" max={today()} value={date} onChange={e => setDate(e.target.value)} /></div>
             {kind === TAKEN && <div className="field full"><label>מי לקח</label>{chips(TAKERS, who, setWho)}</div>}
             {kind === WHOLESALE && <div className="field"><label>למי נמכר</label>
               <input list="stockout-buyers" value={who} placeholder="שם החנות / הלקוח" onChange={e => setWho(e.target.value)} />

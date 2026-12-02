@@ -141,7 +141,7 @@ export function calcOrder(order, replaced, opts = {}) {
 // נמכר לסיטונאות (stock_writeoffs): מחיר ועלות ליחידה ללא מע״מ. אין עמלת סליקה ומשלוח.
 // בלי עלות ברגע המכירה → העלות הנוכחית של המוצר; אין גם כזו → cost / profit = null (לא נספר ברווח)
 export const WHOLESALE = 'נמכר לסיטונאות'
-// היום שבו המכירה נספרת: תאריך המכירה שהוזן (או יום הרישום, אם אין)
+// היום שבו המכירה נספרת: תאריך "נמכר ושולם" שהוזן (או יום הרישום, אם אין)
 export const wholesaleDay = w => w.sold_date || new Date(w.created_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jerusalem' })
 export function calcWholesale(w) {
   const n = Number(w.quantity) || 0

@@ -19,8 +19,7 @@ export default function Wholesale({ onCount, onChanged }) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
-  const [edit, setEdit] = useState(null) // עריכה בשורה: { id, field: unit_price / sold_date / paid_date, value }
-  const [unpaidOnly, setUnpaidOnly] = useState(false)
+  const [edit, setEdit] = useState(null) // עריכה בשורה: { id, field: unit_price / sold_date, value }
   const [only, setOnly] = useState('') // סינון הטבלה לפי קונה
   const [sort, onSort] = useSort({ key: 'date', dir: 'desc' })
 
@@ -39,7 +38,7 @@ export default function Wholesale({ onCount, onChanged }) {
     if (field === 'unit_price' && !(Number(value) > 0)) { setError('הזן מחיר מכירה ליחידה'); return }
     if (field === 'sold_date' && !value) { setError('הזן תאריך מכירה'); return }
     if (field !== 'unit_price' && value > today()) { setError('התאריך לא יכול להיות עתידי'); return }
-    const { data, error: e } = await supabase.from('stock_writeoffs').update({ [field]: field === 'unit_price' ? Number(value) : value || null }).eq('id', r.id).eq('kind', WHOLESALE).select('id')
+    const { data, error: e } = await supabase.from('stock_writeoffs').update({ [field]: field === 'unit_price' ? Number(value) : value }).eq('id', r.id).eq('kind', WHOLESALE).select('id')
     if (e || !data?.length) { setError(e?.message || 'השינוי לא נשמר'); return }
     setEdit(null); load()
   }
@@ -54,11 +53,10 @@ export default function Wholesale({ onCount, onChanged }) {
   const list = rows.map(r => ({ ...r, day: wholesaleDay(r), c: calcWholesale(r) }))
   const sum = (arr, f) => arr.reduce((a, r) => a + f(r), 0)
   const buyers = [...new Set(list.map(r => r.sold_to))].sort((a, b) => a.localeCompare(b, 'he'))
-  const unpaid = list.filter(r => !r.paid_date)
-  const shown = (only && buyers.includes(only) ? list.filter(r => r.sold_to === only) : list).filter(r => !unpaidOnly || !unpaid.length || !r.paid_date)
+  const shown = (only && buyers.includes(only) ? list.filter(r => r.sold_to === only) : list)
   const noCost = shown.filter(r => r.c.profit === null).length
   const sorted = sortRows(shown, {
-    date: r => r.day, paid: r => r.paid_date || '', name: r => r.products?.name || '', buyer: r => r.sold_to, qty: r => Number(r.quantity),
+    date: r => r.day, name: r => r.products?.name || '', buyer: r => r.sold_to, qty: r => Number(r.quantity),
     price: r => Number(r.unit_price), sale: r => r.c.sale, profit: r => r.c.profit ?? -Infinity,
   }, sort)
   // ערך בשורה עם עיפרון: לחיצה פותחת שדה לעריכה במקום
@@ -70,16 +68,15 @@ export default function Wholesale({ onCount, onChanged }) {
         <button type="button" className="cmp-tool" onClick={() => setEdit(null)}>ביטול</button>
       </form>
     : <>{text} <button type="button" className="cmp-tool" title={title} aria-label={title}
-        onClick={() => setEdit({ id: r.id, field, value: field === 'unit_price' ? String(Number(r.unit_price)) : field === 'sold_date' ? r.day : r.paid_date || r.day })}>✏️</button></>
+        onClick={() => setEdit({ id: r.id, field, value: field === 'unit_price' ? String(Number(r.unit_price)) : r.day })}>✏️</button></>
   return (
     <>
       {error && <div className="err-inline">{error}</div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
         <div className="cmp-sub">
-          מוצרים שנמכרו לסוחרים ישירות מהמלאי. כל מכירה יורדת מהמלאי ונספרת בהכנסות, ברווח ובמע״מ שבדשבורד. היא נספרת בחודש של תאריך המכירה. הסכומים ללא מע״מ.
+          מוצרים שנמכרו לסוחרים ישירות מהמלאי. כל מכירה יורדת מהמלאי ונספרת בהכנסות, ברווח ובמע״מ שבדשבורד. כל מכירה כאן נחשבת ששולמה, ונספרת בחודש של התאריך שלה. הסכומים ללא מע״מ.
           <br />{sum(shown, r => Number(r.quantity))} יח׳ · מכירות: <b className="pos">{ils(sum(shown, r => r.c.sale))}</b>
           {' · '}רווח: <b className={sum(shown, r => r.c.profit || 0) >= 0 ? 'pos' : 'neg'}>{ils(sum(shown, r => r.c.profit || 0))} ללא מע״מ</b>
-          {unpaid.length > 0 && <> · <button type="button" className={`cmp-tool ${unpaidOnly ? 'ready-on' : ''}`} title="לחיצה מציגה רק מכירות שעוד לא שולמו" onClick={() => setUnpaidOnly(!unpaidOnly)}>עוד לא שולם: {ils(sum(unpaid, r => r.c.sale))}</button></>}
           {noCost > 0 && <span className="neg"> · {noCost} מכירות של מוצר בלי עלות לא נספרות ברווח</span>}
         </div>
         <button className="btn-add" onClick={() => setOpen(true)}>➕ מכירה לסיטונאות</button>
@@ -101,8 +98,7 @@ export default function Wholesale({ onCount, onChanged }) {
       <div className="table-wrap">
         <table className="data-table">
           <thead><tr>
-            <SortTh k="date" sort={sort} onSort={onSort}>נמכר</SortTh>
-            <SortTh k="paid" sort={sort} onSort={onSort}>שולם</SortTh>
+            <SortTh k="date" sort={sort} onSort={onSort}>נמכר ושולם</SortTh>
             <SortTh k="buyer" sort={sort} onSort={onSort}>למי נמכר</SortTh>
             <SortTh k="name" sort={sort} onSort={onSort}>מוצר</SortTh>
             <SortTh k="qty" sort={sort} onSort={onSort}>כמות</SortTh>
@@ -114,11 +110,10 @@ export default function Wholesale({ onCount, onChanged }) {
             <th></th>
           </tr></thead>
           <tbody>
-            {sorted.length === 0 && <tr><td className="empty-col" colSpan={11}>אין מכירות לסיטונאות</td></tr>}
+            {sorted.length === 0 && <tr><td className="empty-col" colSpan={10}>אין מכירות לסיטונאות</td></tr>}
             {sorted.map(r => (
               <tr key={r.id} style={{ cursor: 'default' }} title={r.created_by ? `נרשם ע״י ${r.created_by}` : undefined}>
                 <td style={{ whiteSpace: 'nowrap' }}>{cell(r, 'sold_date', formatDateDots(r.day), 'עריכת תאריך המכירה (קובע באיזה חודש היא נספרת)')}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{cell(r, 'paid_date', r.paid_date ? formatDateDots(r.paid_date) : <span className="neg">עוד לא</span>, 'עריכת תאריך התשלום (ריק = עוד לא שולם)')}</td>
                 <td><b>{r.sold_to}</b></td>
                 <td><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.products?.name || '—'}</a>{r.products?.sku && <div className="cmp-sub">{r.products.sku}</div>}</td>
                 <td>{Number(r.quantity)}</td>
