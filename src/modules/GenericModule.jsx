@@ -397,7 +397,7 @@ export default function GenericModule({ config, focusId = null }) {
                   <Fragment key={row.id}>
                   <tr onClick={() => setEditing(row)}>
                     {bulk && <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={selected.has(row.id)} onChange={() => toggleOne(row.id)} /></td>}
-                    {config.columns.map(c => <td key={c.key}>{c.render ? c.render(row, nav, extra, { expanded: expanded.has(row.id), toggle: () => toggleExpand(row.id), reload: load, setError }) : (row[c.key] ?? '—')}</td>)}
+                    {config.columns.map(c => <td key={c.key} className={c.cellClass?.(row) || undefined}>{c.render ? c.render(row, nav, extra, { expanded: expanded.has(row.id), toggle: () => toggleExpand(row.id), reload: load, setError }) : (row[c.key] ?? '—')}</td>)}
                     {config.statusField && (
                       <td onClick={e => e.stopPropagation()}>
                         <select value={row[config.statusField]} onChange={e => handleStatusChange(row.id, e.target.value)}>
@@ -715,7 +715,7 @@ function OrderLines({ order, onChanged }) {
             return (
               <Fragment key={l.id}>
               <tr style={{ cursor: 'default' }}>
-                <td>{l.product_id
+                <td className={l.has_engraving && !l.not_supplied ? 'eng-cell' : undefined}>{l.product_id
                   ? <a href="#" className={l.not_supplied ? 'ns-name' : ''} onClick={e => { e.preventDefault(); nav.openRecord('products', l.product_id) }}>{name}</a>
                   : <span className={l.not_supplied ? 'ns-name' : ''}>{name}</span>}{l.not_supplied && <span className="sup-stock sup-out_of_stock" style={{ marginInlineStart: 8 }} title={replaced.has(l.id) ? 'הוחלף במוצר אחר: המכירה עברה למוצר המחליף' : undefined}>{replaced.has(l.id) ? 'הוחלף' : 'לא לספק'}</span>}{l.manual_line && (l.replaces_line_id
                     ? <span className="sup-stock" style={{ marginInlineStart: 8 }} title="מחליף מוצר אחר בהזמנה: מחיר המכירה נמשך מהמוצר שהוחלף">מוצר מחליף</span>

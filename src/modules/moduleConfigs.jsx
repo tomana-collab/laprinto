@@ -60,7 +60,7 @@ function OrderDetail({ row, nav, extra, ui }) {
             const v = stockOf(extra, l)
             return (
               <tr key={l.id} style={{ cursor: 'default' }}>
-                <td>
+                <td className={l.has_engraving && !l.not_supplied ? 'eng-cell' : undefined}>
                   {l.product_id ? <a href="#" className={l.not_supplied ? 'ns-name' : ''} onClick={e => { e.preventDefault(); nav.openRecord('products', l.product_id) }}>{lineName(l)}</a> : <span className={l.not_supplied ? 'ns-name' : ''}>{lineName(l)}</span>}
                   {l.not_supplied && <span style={{ marginInlineStart: 8 }}><NotSupplied n={1} /></span>}
                   {l.has_engraving && <div style={{ fontSize: 12.5 }}>✒️ <b>חריטה אישית:</b> {engravingText(l.engraving)}</div>}
@@ -430,6 +430,8 @@ export const MODULES = {
         // הזמנה עם מוצר אחד: שם המוצר. עם כמה מוצרים: "3 מוצרים", ולחיצה עליהם פותחת פירוט (עם מלאי) מתחת לשורה
         key: 'product',
         label: 'מוצר',
+        // יש חריטה (גם רק באחד המוצרים בהזמנה): התא באדום עם כיתוב לבן. מוצר שסומן "לא לספק" לא נספר
+        cellClass: row => row.lines.some(l => l.has_engraving && !l.not_supplied) ? 'eng-cell' : '',
         // בלי סימון "לא לספק" ברשימה: הוא מופיע רק בחלון ההזמנה ובפירוט שנפתח מתחת לשורה
         render: (row, nav, extra, ui) => row.lines.length === 1
           ? <>{row.lines[0].is_promo && <span className="sup-stock" title="קד״מ: ללא חיוב, יורד מהמלאי" style={{ marginInlineEnd: 6 }}>🎁 קד״מ</span>}<OneLine main={lineLabel(row.lines[0])} count={1} tip={lineLabel(row.lines[0])} pen={row.has_engraving} /></>

@@ -906,3 +906,10 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .scope-row input{ width:auto; }
 .scope-name{ flex:1; font-weight:600; }
 .scope-row.off .scope-name{ color:var(--ink-soft); text-decoration:line-through; }
+
+/* מוצר / הזמנה עם חריטה אישית: תא שם המוצר באדום עם כיתוב לבן */
+.data-table tbody td.eng-cell{ background:#c62828; color:#fff; }
+.data-table tbody tr:hover td.eng-cell{ background:#b01f1f; }
+.data-table td.eng-cell :is(a, b, span, div, .link-btn, .order-multi):not(.sup-stock){ color:#fff; }
+.data-table td.eng-cell .order-multi{ background:transparent; border-color:rgba(255,255,255,.7); }
+.data-table td.eng-cell .sup-stock{ background:#fff; color:#7a1414; }
