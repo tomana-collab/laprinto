@@ -118,9 +118,14 @@ export default function Dashboard() {
   // פחת בתקופה: כמות × עלות ליחידה ברגע הרישום
   const periodAll = writeoffs.filter(w => { const d = String(w.created_at || '').slice(0, 10); return d >= from && (!to || d < to) })
   const periodWriteoffs = periodAll.filter(w => (w.kind || 'פחת') === 'פחת')
-  // נלקח בעלות: מוצרים שלקחנו מהמלאי ושילמנו עליהם עלות — התשלום נספר כהכנסה (פלוס ברווח)
+  // נלקח בעלות: מוצרים שלקחנו מהמלאי ושילמנו עליהם עלות — התשלום נספר כהכנסה
   const periodTaken = periodAll.filter(w => w.kind === 'נלקח בעלות')
   const takenPaid = periodTaken.reduce((a, w) => a + Number(w.quantity) * (w.unit_price != null ? Number(w.unit_price) : Number(w.unit_cost)), 0)
+  // ברווח: התשלום פחות מחיר הקנייה (ללא מע״מ). מוצר בלי עלות לא נספר ברווח
+  const taken = periodTaken.map(w => calcWholesale({ ...w, unit_price: w.unit_price ?? w.unit_cost }))
+  const takenProfit = taken.reduce((a, w) => a + (w.profit || 0), 0)
+  const takenCost = taken.reduce((a, w) => a + (w.cost || 0), 0)
+  const takenNoCost = taken.filter(w => w.profit === null).length
   const takenUnits = periodTaken.reduce((a, w) => a + Number(w.quantity), 0)
   // נמכר לסיטונאות: המחיר והעלות ללא מע״מ. מכירה של מוצר בלי עלות נספרת בהכנסות ולא ברווח
   const periodWholesale = periodAll.filter(w => w.kind === WHOLESALE)
@@ -154,10 +159,10 @@ export default function Dashboard() {
   const fees = known.reduce((a, c) => a + c.fee, 0)                           // עמלת סליקה
   // רווח על ההזמנות = מכירות − מחיר קנייה + משלוח ששילם הלקוח − עלות המשלוח שלנו − עמלות סליקה
   const grossProfit = saleKnown - cogs + shipPaidKnown - shipKnown - fees
-  // רווח סופי (finalProfit, למטה): פחות עלות הפחת והקד"מ בתקופה, ועוד מה ששולם על מוצרים שנלקחו בעלות
+  // רווח סופי (finalProfit, למטה): פחות עלות הפחת והקד"מ בתקופה, ועוד הרווח מסיטונאות וממוצרים שנלקחו (תשלום פחות עלות)
   const ordersIncome = periodOrders.reduce((a, c) => a + c.paidNoVat, 0)      // כל מה ששולם בהזמנות (כולל משלוח), ללא מע״מ
   const ordersIncomeVat = periodOrders.reduce((a, c) => a + c.paid, 0)        // אותו סכום כולל מע״מ, לידיעה
-  // הכנסות = הזמנות + מה ששולם על מוצרים שנלקחו מהמלאי במחיר עלות (ללא מע״מ). ברווח הסופי זה נספר בנפרד (takenPaid), לא דרך כאן
+  // הכנסות = הזמנות + מה ששולם על מוצרים שנלקחו מהמלאי במחיר עלות (ללא מע״מ). ברווח הסופי נספר רק ההפרש מהעלות (takenProfit)
   // ועוד מכירות לסיטונאות (ללא מע״מ)
   const periodIncome = ordersIncome + takenPaid + wholesaleSales
   // הוצאות = קליטת תעודות ספק (ללא מע״מ) בתקופה
@@ -177,7 +182,7 @@ export default function Dashboard() {
   const vatOnReceipts = periodExpensesVat - periodExpenses
   const vatOnExpenses = vatOnReceipts + generalVat
   const vatToPay = vatOnSales - vatOnExpenses
-  const finalProfit = grossProfit - writeoffCost - giveCost - generalNoVat + takenPaid + wholesaleProfit
+  const finalProfit = grossProfit - writeoffCost - giveCost - generalNoVat + takenProfit + wholesaleProfit
   const periodLabel = P.key === 'custom' ? 'מותאם אישית' : P.label
   // סחורה שבמלאי ולא נמכרה (נקלט − נמכר − פחת, לפי מק"ט) — לא תלוי בתקופה
   const inStock = (stock || []).filter(r => r.stock > 0)
@@ -219,7 +224,7 @@ export default function Dashboard() {
           <div className="summary-card"><span>רווח מסיטונאות · {wholesaleUnits} יח׳ · מכירות {ils(wholesaleSales)} פחות מחיר קנייה {ils(wholesaleCost)}{wholesaleNoCost ? ` · ${wholesaleNoCost} מכירות של מוצר בלי עלות לא נספרות ברווח` : ''}</span><b className={wholesaleProfit >= 0 ? 'pos' : 'neg'}>{ils(wholesaleProfit)} <small>ללא מע״מ</small></b></div>
           <div className="summary-card"><span>עלות מוצרים בפחת וקד״מ (ללא מע״מ) · פחת {writeoffUnits} יח׳ {ils(writeoffCost)} · קד״מ / ללא חיוב {giveUnits} יח׳ {ils(giveCost)}{giveMissing ? ` · ${giveMissing} בלי עלות` : ''}</span><b className="neg">−{ils(writeoffCost + giveCost)}</b></div>
           <div className="summary-card"><span>הוצאות כלליות ללא מע״מ ({periodGeneral.length} הוצאות: שיווק, תפעול, ציוד וכו׳)</span><b className="neg">−{ils(generalNoVat)}</b></div>
-          <div className="summary-card"><span>רווח סופי (רווח על ההזמנות ועל הסיטונאות, פחות פחת וקד״מ והוצאות כלליות, ועוד מה ששולם על מוצרים שנלקחו)</span><b className={finalProfit >= 0 ? 'pos' : 'neg'}>{ils(finalProfit)} <small>ללא מע״מ</small></b></div>
+          <div className="summary-card"><span>רווח סופי (רווח על ההזמנות ועל הסיטונאות, פחות פחת וקד״מ והוצאות כלליות, ועוד ההפרש על מוצרים שנלקחו בעלות: שולם {ils(takenPaid)} פחות מחיר קנייה {ils(takenCost)}{takenNoCost ? ` · ${takenNoCost} בלי עלות לא נספרים ברווח` : ''})</span><b className={finalProfit >= 0 ? 'pos' : 'neg'}>{ils(finalProfit)} <small>ללא מע״מ</small></b></div>
         </div>
         {missingCost > 0 && (
           <div className="cmp-sub" style={{ margin: '-4px 0 10px' }}>

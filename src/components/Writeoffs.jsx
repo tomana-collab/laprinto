@@ -16,7 +16,7 @@ const noVat = n => Math.round((Number(n) || 0) / (1 + VAT_RATE) * 100) / 100
 const REASONS = ['נשבר', 'נפל', 'פגום מהספק', 'אבד', 'שימוש עצמי / מתנה']
 const ils = n => `₪${(Math.round(n * 100) / 100).toLocaleString('he-IL')}`
 
-// kind: 'פחת' (הפסד לפי עלות) או 'נלקח בעלות' (לקחנו מהמלאי ושילמנו מחיר עלות: יורד מהמלאי ונספר כהכנסה ברווח)
+// kind: 'פחת' (הפסד לפי עלות) או 'נלקח בעלות' (לקחנו מהמלאי ושילמנו מחיר עלות: יורד מהמלאי, נספר בהכנסות, וברווח רק ההפרש מהעלות)
 export const TAKEN = 'נלקח בעלות'
 const TAKEN_REASONS = ['לשימוש אישי', 'מתנה', 'לעסק']
 export const TAKERS = ['אמיר', 'רועי', 'נטלי', 'לינוי', 'שונות']
@@ -99,7 +99,7 @@ export default function Writeoffs({ onCount, kind = 'פחת' }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
         <div className="cmp-sub">
           {taken
-            ? <>מוצרים שלקחנו מהמלאי ושילמנו עליהם מחיר עלות. כל רישום יורד מהמלאי, והתשלום (ללא מע״מ) נספר כהכנסה ברווח בדשבורד. {units} יח׳ · שולם ללא מע״מ: <b className={total ? 'pos' : ''}>{ils(total)}</b></>
+            ? <>מוצרים שלקחנו מהמלאי ושילמנו עליהם מחיר עלות. כל רישום יורד מהמלאי, והתשלום (ללא מע״מ) נספר בהכנסות בדשבורד. ברווח הסופי נספר רק ההפרש בין התשלום לעלות. {units} יח׳ · שולם ללא מע״מ: <b className={total ? 'pos' : ''}>{ils(total)}</b></>
             : <>מוצר שנשבר, נפל, נפגם או אבד. כל רישום יורד מהמלאי ומהשווי בכל המערכת. {units} יח׳ בפחת · הפסד לפי עלות (כולל מע״מ): <b className={total ? 'neg' : ''}>{ils(total)}</b></>}
         </div>
         {!open && <button className="btn-add" onClick={() => setOpen(true)}>{taken ? '➕ הוסף מוצר שנלקח' : '➕ הוסף לפחת'}</button>}
