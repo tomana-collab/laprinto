@@ -978,3 +978,4 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .modal-title-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; }
 .modal-title-row h2{ margin:0; flex:1; text-align:center; }
 .modal-title-row .btn:disabled{ opacity:.35; cursor:default; }
+.modal-title-row .btn{ flex:none; width:auto; white-space:nowrap; padding:8px 14px; }
