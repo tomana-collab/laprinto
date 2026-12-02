@@ -220,6 +220,13 @@ export default function Dashboard() {
             <label>עד תאריך <input type="date" value={customTo} onChange={e => setCustomTo(e.target.value)} /></label>
           </div>
         )}
+        {/* מבט על: כמה שילמנו, כמה נכנס, ומה עוד יש במלאי. הכול ללא מע״מ, לפי התקופה שנבחרה (המלאי תמיד כפי שהוא עכשיו) */}
+        <div className="summary-row">
+          <div className="summary-card"><span>שילמתי · הוצאות ללא מע״מ: תעודות וסחורה{periodReturns ? ' (אחרי החזרות לספקים)' : ''} + הוצאות כלליות</span><b className="neg">{ils(periodExpenses + generalNoVat)}</b></div>
+          <div className="summary-card"><span>הכנסתי · כסף שנכנס למערכת ללא מע״מ: הזמנות + סיטונאות + נלקח בעלות</span><b className="pos">{ils(periodIncome)}</b></div>
+          <div className="summary-card"><span>הוצאות פחות הכנסות · {periodExpenses + generalNoVat - periodIncome > 0 ? 'עוד לא חזר' : 'הכנסות מעל ההוצאות'}</span><b className={periodExpenses + generalNoVat - periodIncome > 0 ? 'neg' : 'pos'}>{ils(Math.abs(periodExpenses + generalNoVat - periodIncome))}</b></div>
+          <div className="summary-card"><span>ויש עוד סחורה במלאי · {stock ? `${inStock.reduce((a, r) => a + Math.max(0, r.stock), 0)} יח׳` : '…'} לפי עלות קנייה ללא מע״מ{stockNoCost ? ` · ${stockNoCost} מוצרים בלי עלות` : ''}</span><b>{stock ? ils(stockCost / (1 + VAT_RATE)) : '…'}</b></div>
+        </div>
         <div className="summary-row wide">
           <div className="summary-card"><span>סה״כ מכר ללא מע״מ: כל מה שהלקוחות שילמו ({periodOrders.length} הזמנות, כולל משלוח · כולל מע״מ {ils(ordersIncomeVat)}){takenPaid ? ` + מוצרים שנלקחו בעלות (${takenUnits} יח׳) ${ils(takenPaid)}` : ''}{wholesaleUnits ? ` + סיטונאות (${wholesaleUnits} יח׳) ${ils(wholesaleSales)}` : ''}</span><b className="pos">{ils(periodIncome)}</b></div>
           <div className="summary-card"><span>מכירות המוצרים ללא מע״מ (אחרי קופונים, בהזמנות שבחישוב הרווח)</span><b className="pos">{ils(saleKnown)}</b></div>
