@@ -947,3 +947,12 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .pay-docs small{ display:block; color:var(--ink-soft); }
 .pay-docs input{ width:auto; }
 .head-select{ font:inherit; font-size:13.5px; border:1px solid var(--line); border-radius:999px; padding:8px 14px; background:var(--paper); color:var(--ink); }
+
+/* סיכומים חודשיים: טבלה אחת, חודש בכל עמודה */
+.monthly-wrap{ overflow-x:auto; }
+.monthly-table th, .monthly-table td{ white-space:nowrap; text-align:start; }
+.monthly-table td:first-child, .monthly-table th:first-child{ white-space:normal; min-width:260px; max-width:420px; position:sticky; inset-inline-start:0; background:var(--paper); z-index:1; }
+.monthly-table .monthly-section td{ background:var(--hover-bg); font-weight:700; color:var(--teal); position:static; }
+.monthly-table .monthly-strong td{ font-weight:700; border-top:1px solid var(--line); }
+.monthly-table .monthly-sub{ padding-inline-start:28px; }
+.monthly-table .monthly-total{ background:var(--teal-soft); }

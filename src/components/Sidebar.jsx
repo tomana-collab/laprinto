@@ -6,7 +6,7 @@ import { NOTIFICATIONS_CHANGED } from '../pages/Notifications'
 import Logo from './Logo'
 
 // הנה״ח: קליטת תעודות (כולל הוצאות כלליות), ספקים (פרטים, יתרות, כרטסת ותשלומים) ומחשבון רווח
-const BOOK_GROUP = ['receipts', 'ledger', 'calculator']
+const BOOK_GROUP = ['monthly', 'receipts', 'ledger', 'calculator']
 const STOCK_GROUP = ['inventory', 'products', 'competitors', 'restock']
 const DEV_GROUP = ['tasks', 'ideas', 'opportunities', 'trends']
 
@@ -42,6 +42,7 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     bundles: { icon: '🎁', label: 'מארזים' },
     inventory: { icon: '🗃️', label: 'מלאי' },
     restock: { icon: '🧩', label: 'השלמת מוצרים' },
+    monthly: { icon: '🗓️', label: 'סיכומים חודשיים', admin: true },
     receipts: { icon: '📥', label: 'קליטת תעודות' },
     ledger: { icon: '🏢', label: 'ספקים' },
     calculator: { icon: '🧮', label: 'מחשבון רווח' },

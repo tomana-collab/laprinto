@@ -6,6 +6,7 @@ import MfaGate from './pages/MfaGate'
 import Settings from './pages/Settings'
 import Restock from './pages/Restock'
 import Dashboard from './pages/Dashboard'
+import MonthlySummary from './pages/MonthlySummary'
 import Bundles from './pages/Bundles'
 import Receipts from './pages/Receipts'
 import Ledger from './pages/Ledger'
@@ -20,7 +21,7 @@ import GenericModule from './modules/GenericModule'
 import { MODULES } from './modules/moduleConfigs'
 import { NavProvider } from './contexts/NavContext'
 
-const PAGES = ['dashboard', 'settings', 'bundles', 'receipts', 'ledger', 'inventory', 'competitors', 'restock', 'notifications', 'calculator', 'shipments']
+const PAGES = ['dashboard', 'settings', 'bundles', 'receipts', 'ledger', 'inventory', 'competitors', 'restock', 'notifications', 'calculator', 'shipments', 'monthly']
 const isPage = k => PAGES.includes(k) || !!MODULES[k]
 
 // הדף הפעיל נשמר ב-hash של ה-URL, כך שרענון (או חזרה אחורה) נשארים על אותו דף
@@ -75,6 +76,7 @@ export default function App() {
         <JobAlert />
         {active === 'settings' ? <Settings />
           : active === 'dashboard' ? <Dashboard />
+          : active === 'monthly' ? <MonthlySummary />
           : active === 'bundles' ? <Bundles />
           : active === 'receipts' ? <Receipts focusId={focus?.module === 'receipts' ? focus.id : null} />
           : active === 'ledger' ? <Ledger />
