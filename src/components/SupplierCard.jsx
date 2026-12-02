@@ -9,7 +9,7 @@ import SupplierPaysTable from './SupplierPaysTable'
 import SupplierReturns from './SupplierReturns'
 
 // ספק אחד: פרטים, כמה אנחנו עומדים איתו, כרטסת עם יתרה רצה, תעודות והוצאות, תשלומים והחזרות
-export default function SupplierCard({ s, month, months, monthLabel, setMonth, onBack, onEdit, onPay, onCheck, onDelete, onAllocate, onChanged }) {
+export default function SupplierCard({ s, month, months, monthLabel, setMonth, onBack, onEdit, onPay, onCheck, onDelete, onAllocate, onMonth, onChanged }) {
   const { openRecord } = useNav()
   const [tab, setTab] = useState('statement')
   const [sel, setSel] = useState(() => new Set())
@@ -107,7 +107,7 @@ export default function SupplierCard({ s, month, months, monthLabel, setMonth, o
       </>}
 
       {tab === 'returns' && <SupplierReturns supplierId={s.id} month={month} onChanged={onChanged} />}
-      {tab === 'pays' && <SupplierPaysTable pays={pays} onDelete={onDelete} onAllocate={onAllocate} />}
+      {tab === 'pays' && <SupplierPaysTable pays={pays} onDelete={onDelete} onAllocate={onAllocate} onMonth={onMonth} />}
     </div>
   )
 }

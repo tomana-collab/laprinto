@@ -67,6 +67,7 @@ export default function Ledger() {
   const deletePay = p => {
     if (window.confirm(`לבטל את התשלום של ${money(p.amount)} ל${p.supplier.name}? ${p.docs.length ? 'המסמכים ששולמו בו יחזרו להיות פתוחים.' : ''}`)) run(supabase.rpc('delete_supplier_payment', { p_payment: p.id }))
   }
+  const setPayMonth = (p, m) => run(supabase.rpc('set_supplier_payment_month', { p_payment: p.id, p_month: m === p.date.slice(0, 7) ? '' : m }))
   const allocatePay = p => {
     const { alloc } = allocate(p.credit, p.supplier.openDocs)
     if (!alloc.length) { window.alert('היתרה לא מספיקה לכיסוי הוצאה כללית, שמשולמת רק במלואה.'); return }
@@ -98,7 +99,7 @@ export default function Ledger() {
     {error && <div className="err-inline">{error}</div>}
     <SupplierCard key={current.id} s={current} month={month} months={months} monthLabel={monthLabel} setMonth={setMonth} onBack={() => setOpenId('')}
       onEdit={() => { setFormError(''); setEditing(data.suppliers.find(x => x.id === current.id)) }} onPay={docIds => setPaying({ supplierId: current.id, docIds })}
-      onCheck={checkDocs} onDelete={deletePay} onAllocate={allocatePay} onChanged={load} />
+      onCheck={checkDocs} onDelete={deletePay} onAllocate={allocatePay} onMonth={setPayMonth} onChanged={load} />
     {modals}
   </>
 
@@ -159,7 +160,7 @@ export default function Ledger() {
         <input type="search" className="search-input" value={q} onChange={e => setQ(e.target.value)} placeholder={tab === 'suppliers' ? 'חיפוש ספק, איש קשר או טלפון' : tab === 'returns' ? 'חיפוש לפי מוצר, ספק או תעודת זיכוי' : 'חיפוש לפי ספק, תעודה או אסמכתא'} />
       </div>
 
-      {tab === 'returns' ? <SupplierReturns month={month} q={q} onSupplier={setOpenId} onChanged={load} /> : tab === 'pays' ? <SupplierPaysTable pays={pays} showSupplier onSupplier={setOpenId} onDelete={deletePay} onAllocate={allocatePay} /> : (
+      {tab === 'returns' ? <SupplierReturns month={month} q={q} onSupplier={setOpenId} onChanged={load} /> : tab === 'pays' ? <SupplierPaysTable pays={pays} showSupplier onSupplier={setOpenId} onDelete={deletePay} onAllocate={allocatePay} onMonth={setPayMonth} /> : (
         <div className="table-wrap"><table className="data-table">
           <thead><tr>
             <SortTh k="name" sort={sort} onSort={onSort}>ספק</SortTh>

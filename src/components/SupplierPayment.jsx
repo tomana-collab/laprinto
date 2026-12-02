@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import { formatDateDots } from '../lib/format'
 import { today, money, PAYERS, METHODS } from '../lib/receipts'
 import { allocate, r2, sum, NONE } from '../lib/suppliers'
+import { monthOptions } from './SupplierPaysTable'
 
 // רישום תשלום לספק. הסכום מתחלק בין התעודות שסומנו, ואם לא סומן כלום: מהתעודה הפתוחה הישנה לחדשה. מה שנשאר = יתרת זכות
 export default function SupplierPayment({ suppliers, supplierId = '', docIds = [], onClose, onSaved }) {
@@ -13,6 +14,7 @@ export default function SupplierPayment({ suppliers, supplierId = '', docIds = [
   const [amount, setAmount] = useState(() => docIds.length ? String(r2(sum(open.filter(d => docIds.includes(d.id)), d => d.open))) : '')
   const [typed, setTyped] = useState(false) // הסכום הוקלד ידנית: סימון תעודות לא משנה אותו
   const [date, setDate] = useState(today)
+  const [forMonth, setForMonth] = useState('') // על איזה חודש התשלום. ריק = חודש התאריך
   const [method, setMethod] = useState('')
   const [payer, setPayer] = useState('')
   const [ref, setRef] = useState('')
@@ -35,7 +37,7 @@ export default function SupplierPayment({ suppliers, supplierId = '', docIds = [
     if (!date || date > today()) { setError('תאריך התשלום לא תקין'); return }
     if (left > 0.005 && !window.confirm(`${money(left)} מהתשלום לא שייכים לתעודה פתוחה ויירשמו כיתרת זכות אצל ${s.name}. להמשיך?`)) return
     setBusy(true)
-    const { error: e } = await supabase.rpc('record_supplier_payment', { p_supplier: s.id, p_amount: r2(Number(amount)), p_paid_at: date, p_method: method, p_ref: ref, p_paid_by: payer, p_notes: notes, p_alloc: alloc })
+    const { error: e } = await supabase.rpc('record_supplier_payment', { p_supplier: s.id, p_amount: r2(Number(amount)), p_paid_at: date, p_method: method, p_ref: ref, p_paid_by: payer, p_notes: notes, p_alloc: alloc, p_for_month: forMonth || null })
     setBusy(false)
     if (e) { setError(e.message); return }
     onSaved(); onClose()
@@ -52,6 +54,7 @@ export default function SupplierPayment({ suppliers, supplierId = '', docIds = [
             </select></div>}
           <div className="field"><label>סכום ששולם (₪, כולל מע״מ)</label><input type="number" min="0" step="0.01" autoFocus value={amount} onChange={e => { setAmount(e.target.value); setTyped(e.target.value !== '') }} /></div>
           <div className="field"><label>תאריך תשלום</label><input type="date" max={today()} value={date} onChange={e => setDate(e.target.value)} /></div>
+          <div className="field"><label>על חודש (בסיכומים)</label><select value={forMonth} onChange={e => setForMonth(e.target.value)}><option value="">חודש התאריך ({date.slice(0, 7).split('-').reverse().join('/')})</option>{monthOptions(date.slice(0, 7)).map(m => <option key={m} value={m}>{m.split('-').reverse().join('/')}</option>)}</select></div>
           <div className="field"><label>איך שולם</label><select value={method} onChange={e => setMethod(e.target.value)}><option value="">—</option>{METHODS.map(m => <option key={m}>{m}</option>)}</select></div>
           <div className="field"><label>מי שילם</label><select value={payer} onChange={e => setPayer(e.target.value)}><option value="">—</option>{PAYERS.map(m => <option key={m}>{m}</option>)}</select></div>
           <div className="field"><label>אסמכתא (לא חובה)</label><input value={ref} placeholder="מס׳ העברה / צ׳ק" onChange={e => setRef(e.target.value)} /></div>

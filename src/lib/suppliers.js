@@ -31,7 +31,7 @@ export function buildSuppliers({ suppliers, receipts, expenses, payments, return
     if (!(amount > 0.005)) return
     const k = [doc.supplier.id, date, payer, method, ref].join('|')
     let m = marked.get(k)
-    if (!m) { m = { id: k, source: 'marked', supplier: doc.supplier, date, payer, method, ref, notes: '', amount: 0, docs: [], credit: 0 }; marked.set(k, m); doc.supplier.pays.push(m) }
+    if (!m) { m = { id: k, source: 'marked', supplier: doc.supplier, date, forMonth: date.slice(0, 7), payer, method, ref, notes: '', amount: 0, docs: [], credit: 0 }; marked.set(k, m); doc.supplier.pays.push(m) }
     m.amount = r2(m.amount + amount); m.docs.push(doc)
   }
   for (const r of receipts) {
@@ -50,7 +50,7 @@ export function buildSuppliers({ suppliers, receipts, expenses, payments, return
     const seen = p.supplier_payment_allocations.filter(a => docs.has(a.receipt_id || a.expense_id))
     const amount = r2(Number(p.amount) - hidden)
     if (!(amount > 0.005)) continue
-    s.pays.push({ id: p.id, source: 'payment', supplier: s, date: day(p.paid_at), payer: p.paid_by || '', method: p.method || '', ref: p.ref || '', notes: p.notes || '', amount,
+    s.pays.push({ id: p.id, source: 'payment', supplier: s, date: day(p.paid_at), forMonth: p.for_month || day(p.paid_at).slice(0, 7), payer: p.paid_by || '', method: p.method || '', ref: p.ref || '', notes: p.notes || '', amount,
       docs: seen.map(a => docs.get(a.receipt_id || a.expense_id)), credit: r2(amount - sum(seen, a => Number(a.amount))) })
   }
   for (const w of returns) {

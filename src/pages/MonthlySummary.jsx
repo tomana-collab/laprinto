@@ -58,7 +58,7 @@ const SECTIONS = [
     { label: 'כמה הקד״מ עלה לי', get: c => c.giveCost, tone: 'neg', strong: true },
   ] },
   { title: 'הוצאות והכנסות', rows: [
-    { label: 'שולם לספקים ובהוצאות, כולל מע״מ (תשלומים שנרשמו באותו חודש בדף הספקים)', get: c => c.paidGross, tone: 'neg', strong: true },
+    { label: 'שולם לספקים ובהוצאות, כולל מע״מ (תשלומים לפי "על חודש" בדף הספקים)', get: c => c.paidGross, tone: 'neg', strong: true },
     { label: 'אותו סכום ללא מע״מ', get: c => c.paidNet, tone: 'neg' },
     { label: 'הכנסתי', get: c => c.periodIncome, tone: 'pos', strong: true },
     { label: 'הכנסות פחות מה ששולם (ללא מע״מ)', get: c => c.balance, tone: 'sign', strong: true },
@@ -100,7 +100,8 @@ export default function MonthlySummary() {
     const make = (from, to) => {
       const f = periodFinance(data, from, to)
       const lo = [from, FINANCE_START].sort().pop()
-      const list = pays.filter(p => p.date >= lo && (!to || p.date < to))
+      // לפי "על חודש" של התשלום (ברירת מחדל: חודש תאריך התשלום)
+      const list = pays.filter(p => p.forMonth >= lo.slice(0, 7) && (!to || p.forMonth < to.slice(0, 7)))
       const paidGross = list.reduce((a, p) => a + p.amount, 0)
       // ללא מע״מ: לפי היחס בין נטו לברוטו של המסמכים ששולמו; תשלום בלי מסמך (יתרת זכות) נחשב עם מע״מ
       const paidNet = list.reduce((a, p) => { const g = p.docs.reduce((x, d) => x + d.gross, 0); return a + p.amount * (g > 0 ? p.docs.reduce((x, d) => x + d.net, 0) / g : 1 / (1 + VAT_RATE)) }, 0)
