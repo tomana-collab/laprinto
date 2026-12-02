@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { formatDate, formatDateTime, isCountedOrder, FINANCE_START } from '../lib/format'
-import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, giveawayLineIds, WHOLESALE, calcWholesale, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
+import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, giveawayLineIds, WHOLESALE, calcWholesale, wholesaleDay, unitCostAtSale, VAT_RATE, getShippingCost } from '../lib/pricing'
 import { groupOrders } from '../lib/orders'
 import { loadSimpleStock } from '../components/SimpleStock'
 import { useNav } from '../contexts/NavContext'
@@ -32,7 +32,7 @@ export default function Dashboard() {
   const [customTo, setCustomTo] = useState(() => ymd(new Date()))
   const [stock, setStock] = useState(null) // שווי הסחורה שבמלאי (חלון "במלאי")
   const [writeoffs, setWriteoffs] = useState([]) // פחת
-  const loadWriteoffs = () => supabase.from('stock_writeoffs').select('quantity, unit_cost, unit_price, kind, created_at, products(cost_with_vat)').then(({ data }) => setWriteoffs(data || []))
+  const loadWriteoffs = () => supabase.from('stock_writeoffs').select('quantity, unit_cost, unit_price, kind, created_at, sold_date, products(cost_with_vat)').then(({ data }) => setWriteoffs(data || []))
   useEffect(() => {
     loadSimpleStock().then(setStock).catch(() => setStock([]))
     loadWriteoffs()
@@ -131,8 +131,8 @@ export default function Dashboard() {
   const takenCost = taken.reduce((a, w) => a + (w.cost || 0), 0)
   const takenNoCost = taken.filter(w => w.profit === null).length
   const takenUnits = periodTaken.reduce((a, w) => a + Number(w.quantity), 0)
-  // נמכר לסיטונאות: המחיר והעלות ללא מע״מ. מכירה של מוצר בלי עלות נספרת בהכנסות ולא ברווח
-  const periodWholesale = periodAll.filter(w => w.kind === WHOLESALE)
+  // נמכר לסיטונאות: נספר בחודש של תאריך המכירה (גם אם נרשם או שולם בחודש אחר). המחיר והעלות ללא מע״מ. מכירה של מוצר בלי עלות נספרת בהכנסות ולא ברווח
+  const periodWholesale = writeoffs.filter(w => w.kind === WHOLESALE && wholesaleDay(w) >= from && (!to || wholesaleDay(w) < to))
   const wholesale = periodWholesale.map(calcWholesale)
   const wholesaleUnits = periodWholesale.reduce((a, w) => a + Number(w.quantity), 0)
   const wholesaleSales = wholesale.reduce((a, w) => a + w.sale, 0)
