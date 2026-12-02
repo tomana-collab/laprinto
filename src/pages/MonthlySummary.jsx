@@ -56,12 +56,10 @@ const SECTIONS = [
     { label: 'כמה הקד״מ עלה לי', get: c => c.giveCost, tone: 'neg', strong: true },
   ] },
   { title: 'הוצאות והכנסות', rows: [
-    { label: 'קליטת תעודות', get: c => c.receiptsNoVat },
-    { label: 'פחות החזרות לספקים', get: c => c.returned, tone: 'pos' },
-    { label: 'הוצאות כלליות', get: c => c.generalNoVat },
-    { label: 'שילמתי (הוצאות)', get: c => c.paid, tone: 'neg', strong: true },
+    { label: 'שולם לספקים ובהוצאות, כולל מע״מ (תשלומים שנרשמו באותו חודש בדף הספקים)', get: c => c.paidGross, tone: 'neg', strong: true },
+    { label: 'אותו סכום ללא מע״מ', get: c => c.paidNet, tone: 'neg' },
     { label: 'הכנסתי', get: c => c.periodIncome, tone: 'pos', strong: true },
-    { label: 'הכנסות פחות הוצאות', get: c => c.balance, tone: 'sign', strong: true },
+    { label: 'הכנסות פחות מה ששולם (ללא מע״מ)', get: c => c.balance, tone: 'sign', strong: true },
   ] },
   { title: 'מע״מ', rows: [
     { label: 'מע״מ על המכירות', get: c => c.vatOnSales },
@@ -77,21 +75,37 @@ export default function MonthlySummary() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   async function load() {
-    const [o, r, x, w] = await Promise.all([
+    const [o, r, x, w, sp, pm] = await Promise.all([
       supabase.from('orders').select('id, wc_order_id, merged_into_wc_order_id, cost_at_sale, total_amount, discount_amount, coupons, quantity, order_date, order_number, sku, product_name, wc_status, not_supplied, manual_line, product_id, replaces_line_id, is_promo, shipping_total, shipping_method, shipping_company, products(name, cost_with_vat, extra_expenses)').order('order_date', { ascending: false }),
-      supabase.from('stock_receipts').select('doc_date, created_at, stock_receipt_items(quantity, unit_cost, discount_percent)'),
-      supabase.from('expenses').select('amount, includes_vat, expense_date, created_at'),
-      supabase.from('stock_writeoffs').select('quantity, unit_cost, unit_price, kind, created_at, sold_date, products(cost_with_vat)'),
+      supabase.from('stock_receipts').select('*, stock_receipt_items(id, quantity, unit_cost, discount_percent)'),
+      supabase.from('expenses').select('*, team_members(full_name)'),
+      supabase.from('stock_writeoffs').select('*, products(name, cost_with_vat)'),
+      supabase.from('suppliers').select('*'),
+      supabase.from('supplier_payments').select('*, supplier_payment_allocations(id, receipt_id, expense_id, amount)'),
     ])
-    const err = [o, r, x, w].find(z => z.error)
-    if (err) { setError(err.error.message); setData(d => d || { orders: [], receipts: [], expenses: [], writeoffs: [] }); return }
-    setError(''); setData({ orders: o.data, receipts: r.data, expenses: x.data, writeoffs: w.data })
+    const err = [o, r, x, w, sp, pm].find(z => z.error)
+    if (err) { setError(err.error.message); setData(d => d || { orders: [], receipts: [], expenses: [], writeoffs: [], suppliers: [], payments: [] }); return }
+    setError(''); setData({ orders: o.data, receipts: r.data, expenses: x.data, writeoffs: w.data, suppliers: sp.data, payments: pm.data })
   }
   useEffect(() => { load() }, [])
-  useLiveReload(load, ['orders', 'stock_writeoffs', 'stock_receipts', 'stock_receipt_items', 'expenses'])
+  useLiveReload(load, ['orders', 'stock_writeoffs', 'stock_receipts', 'stock_receipt_items', 'expenses', 'supplier_payments'])
 
   const months = useMemo(() => monthList(), [])
-  const cols = useMemo(() => data ? [{ key: 'total', label: 'סה״כ', c: periodFinance(data, FINANCE_START) }, ...months.map(m => ({ key: m.key, label: monthLabel(m.key), c: periodFinance(data, m.from, m.to) }))] : [], [data, months])
+  // מה ששולם: אותם תשלומים של דף הספקים (לפי תאריך התשלום), כולל מה שסומן "שולם" ישר בתעודה או בהוצאה
+  const pays = useMemo(() => data ? buildSuppliers({ suppliers: data.suppliers, receipts: data.receipts, expenses: data.expenses, payments: data.payments, returns: data.writeoffs.filter(w => w.kind === SUPPLIER_RETURN) }).flatMap(s => s.pays) : [], [data])
+  const cols = useMemo(() => {
+    if (!data) return []
+    const make = (from, to) => {
+      const f = periodFinance(data, from, to)
+      const lo = [from, FINANCE_START].sort().pop()
+      const list = pays.filter(p => p.date >= lo && (!to || p.date < to))
+      const paidGross = list.reduce((a, p) => a + p.amount, 0)
+      // ללא מע״מ: לפי היחס בין נטו לברוטו של המסמכים ששולמו; תשלום בלי מסמך (יתרת זכות) נחשב עם מע״מ
+      const paidNet = list.reduce((a, p) => { const g = p.docs.reduce((x, d) => x + d.gross, 0); return a + p.amount * (g > 0 ? p.docs.reduce((x, d) => x + d.net, 0) / g : 1 / (1 + VAT_RATE)) }, 0)
+      return { ...f, paidGross, paidNet, balance: f.periodIncome - paidNet }
+    }
+    return [{ key: 'total', label: 'סה״כ', c: make(FINANCE_START) }, ...months.map(m => ({ key: m.key, label: monthLabel(m.key), c: make(m.from, m.to) }))]
+  }, [data, months, pays])
   if (!data) return <div className="loading">טוען סיכומים...</div>
 
   const codes = [...new Set(cols.flatMap(col => col.c.coupons.map(x => x.code)))].sort()
