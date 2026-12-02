@@ -30,7 +30,7 @@ export default function Bell({ onOpenPage }) {
       if (c.cost !== null || c.promoOnly) continue
       const lines = g.lines || [g]
       orders.push({
-        id: g.id, num: g.order_number, customer: g.customer_name,
+        id: g.id, num: g.order_number, customer: g.customer_name, date: g.order_date ? String(g.order_date).slice(0, 10).split('-').reverse().join('.') : '', paid: c.paid,
         items: c.missing.map(name => ({ name, product_id: lines.find(l => (l.products?.name || l.product_name) === name)?.product_id || null })),
       })
     }
@@ -64,11 +64,11 @@ export default function Bell({ onOpenPage }) {
             <div className="bell-h urgent">⚠️ חסר מחיר קניה · {data.orders.length} הזמנות</div>
             {data.orders.map(o => (
               <div key={o.id} className="bell-row">
-                <button type="button" className="link-btn" onClick={() => go(() => openRecord('orders', o.id))}>הזמנה #{o.num || '—'}{o.customer ? ` · ${o.customer}` : ''}</button>
+                <button type="button" className="link-btn" onClick={() => go(() => openRecord('orders', o.id))}>{o.num ? `הזמנה #${o.num}` : `הזמנה ידנית ${o.date}`}{o.customer ? ` · ${o.customer}` : ''}{!o.num && o.paid ? ` · ₪${o.paid}` : ''}</button>
                 <div className="cmp-sub">{o.items.map((it, i) => (
                   <span key={i}>{i > 0 && ', '}{it.product_id
                     ? <button type="button" className="link-btn" onClick={() => go(() => openRecord('products', it.product_id))}>{it.name}</button>
-                    : <span title="לא מקושר למוצר ב-CRM: פתח את ההזמנה וקשר מוצר">{it.name} (לא מקושר למוצר)</span>}</span>
+                    : <span title="לא מקושר למוצר ב-CRM: פתח את ההזמנה וקשר מוצר">{it.name && it.name !== '?' ? `${it.name} (לא מקושר למוצר)` : 'בלי מוצר'}</span>}</span>
                 ))}</div>
               </div>
             ))}
