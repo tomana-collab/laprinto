@@ -913,3 +913,15 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .data-table td.eng-cell :is(a, b, span, div, .link-btn, .order-multi):not(.sup-stock){ color:#000; }
 .data-table td.eng-cell .order-multi{ background:transparent; border-color:rgba(0,0,0,.55); }
 .data-table td.eng-cell .sup-stock{ background:#fff; color:#7a1414; }
+
+/* נבדק מול כרטסת: ריבוע שהופך לירוק עם V */
+.ledger-check{ width:26px; height:26px; border:1.5px solid var(--line-strong, var(--line)); border-radius:7px; background:var(--paper); color:#fff; font-size:15px; font-weight:800; line-height:1; cursor:pointer; padding:0; }
+.ledger-check:hover{ border-color:var(--teal); }
+.ledger-check.on{ background:#1d8a5f; border-color:#1d8a5f; }
+/* עמוד ספקים (הנה״ח) */
+.ledger-table input, .ledger-table select{ font-family:inherit; font-size:13px; border:1px solid var(--line); border-radius:8px; padding:4px 6px; background:var(--paper); color:var(--ink); max-width:100%; }
+.ledger-table input[type="date"]{ width:128px; }
+.ledger-table input[type="checkbox"]{ width:16px; height:16px; }
+.ledger-table tr.sel td{ background:color-mix(in srgb, var(--teal) 7%, transparent); }
+.ledger-bulk{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 14px; margin:0 0 12px; border:1px solid color-mix(in srgb, var(--teal) 35%, var(--line)); border-radius:12px; background:var(--teal-soft); font-size:13.5px; }
+.ledger-bulk input, .ledger-bulk select{ font-family:inherit; font-size:13px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; background:var(--paper); color:var(--ink); }

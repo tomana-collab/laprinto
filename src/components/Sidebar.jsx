@@ -5,6 +5,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { NOTIFICATIONS_CHANGED } from '../pages/Notifications'
 import Logo from './Logo'
 
+// הנה״ח: קליטת תעודות, ספקים (חודש / פתוח / שולם) והוצאות כלליות
+const BOOK_GROUP = ['receipts', 'ledger', 'expenses']
 const DEV_GROUP = ['tasks', 'ideas', 'opportunities', 'trends', 'suppliers']
 
 export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
@@ -27,8 +29,7 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     return () => window.removeEventListener(NOTIFICATIONS_CHANGED, load)
   }, [active])
 
-  const [devOpen, setDevOpen] = useState(false)
-  const devActive = DEV_GROUP.includes(active)
+  const [openGroups, setOpenGroups] = useState({})
   const isAdmin = role === 'אדמין'
 
   // סדר התפריט. מארזים וקליטת תעודות נשארים ליד המוצרים והמלאי שהם שייכים אליהם.
@@ -41,14 +42,17 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     inventory: { icon: '📦', label: 'מלאי' },
     restock: { icon: '🧩', label: 'השלמת מוצרים' },
     receipts: { icon: '📥', label: 'קליטת תעודות' },
+    ledger: { icon: '🏢', label: 'ספקים' },
+    suppliers: { icon: '📇', label: 'פרטי ספקים' }, // אנשי קשר ותנאים (המודול suppliers), כדי לא להתבלבל עם "ספקים" שבהנה״ח
     calculator: { icon: '🧮', label: 'מחשבון רווח' },
     shipments: { icon: '🚚', label: 'משלוחים' },
   }
   // 'notifications' (הודעות מבדיקת מלאי הספק) הוסר מהתפריט: מלאי אצל הספק לא מוצג בפורטל
-  const ORDER = ['dashboard', 'orders', 'shipments', 'competitors', 'products', 'calculator', 'inventory', 'restock', 'receipts', 'expenses', 'dev']
+  const ORDER = ['dashboard', 'orders', 'shipments', 'competitors', 'products', 'calculator', 'inventory', 'restock', 'book', 'dev']
 
   const item = key => {
-    if (key === 'dev') return devGroup
+    if (key === 'book') return group('book', '📒', 'הנה״ח', BOOK_GROUP)
+    if (key === 'dev') return group('dev', '🚀', 'פיתוח העסק', DEV_GROUP)
     const page = PAGES[key] || MODULES[key]
     if (!page) return null
     if ((page.admin || page.adminOnly) && !isAdmin) return null
@@ -59,14 +63,18 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
       </button>
     )
   }
-  const devGroup = (
-    <Fragment key="dev-group">
-      <button className={`nav-group ${devOpen || devActive ? 'open' : ''}`} onClick={() => setDevOpen(o => !o)}>
-        <span className="nav-icon">🚀</span> פיתוח העסק <span className="chev">◀</span>
-      </button>
-      {(devOpen || devActive) && <div className="nav-sub">{DEV_GROUP.map(item)}</div>}
-    </Fragment>
-  )
+  // קבוצה נפתחת בתפריט. כשדף מתוכה פעיל היא תמיד פתוחה
+  const group = (id, icon, label, keys) => {
+    const open = openGroups[id] || keys.includes(active)
+    return (
+      <Fragment key={id}>
+        <button className={`nav-group ${open ? 'open' : ''}`} onClick={() => setOpenGroups(g => ({ ...g, [id]: !g[id] }))}>
+          <span className="nav-icon">{icon}</span> {label} <span className="chev">◀</span>
+        </button>
+        {open && <div className="nav-sub">{keys.map(item)}</div>}
+      </Fragment>
+    )
+  }
 
   return (
     <>

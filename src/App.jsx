@@ -8,6 +8,7 @@ import Restock from './pages/Restock'
 import Dashboard from './pages/Dashboard'
 import Bundles from './pages/Bundles'
 import Receipts from './pages/Receipts'
+import Ledger from './pages/Ledger'
 import Inventory from './pages/Inventory'
 import Competitors from './pages/Competitors'
 import Notifications from './pages/Notifications'
@@ -19,7 +20,7 @@ import GenericModule from './modules/GenericModule'
 import { MODULES } from './modules/moduleConfigs'
 import { NavProvider } from './contexts/NavContext'
 
-const PAGES = ['dashboard', 'settings', 'bundles', 'receipts', 'inventory', 'competitors', 'restock', 'notifications', 'calculator', 'shipments']
+const PAGES = ['dashboard', 'settings', 'bundles', 'receipts', 'ledger', 'inventory', 'competitors', 'restock', 'notifications', 'calculator', 'shipments']
 const isPage = k => PAGES.includes(k) || !!MODULES[k]
 
 // הדף הפעיל נשמר ב-hash של ה-URL, כך שרענון (או חזרה אחורה) נשארים על אותו דף
@@ -73,7 +74,8 @@ export default function App() {
         {active === 'settings' ? <Settings />
           : active === 'dashboard' ? <Dashboard />
           : active === 'bundles' ? <Bundles />
-          : active === 'receipts' ? <Receipts />
+          : active === 'receipts' ? <Receipts focusId={focus?.module === 'receipts' ? focus.id : null} />
+          : active === 'ledger' ? <Ledger />
           : active === 'inventory' ? <Inventory />
           : active === 'restock' ? <Restock />
           : active === 'competitors' ? <Competitors />
