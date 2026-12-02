@@ -13,7 +13,7 @@ export const noVat = n => r2((Number(n) || 0) / (1 + VAT_RATE))
 
 // עלות משלוח ממוצעת להזמנה שנשלחת ולא נבחרה לה חברת שליחויות (₪ לפני מע״מ). app_settings, מפתח shipping_cost.
 // נטענת פעם אחת אחרי ההתחברות (SettingsLoader)
-let SHIPPING_COST = 38
+let SHIPPING_COST = 45
 export const setShippingCost = n => { if (n !== undefined && n !== null) SHIPPING_COST = Number(n) || 0 }
 export const getShippingCost = () => SHIPPING_COST
 // הזמנה מהאתר שנשלחת ללקוח (כל שיטת משלוח חוץ מאיסוף עצמי, כולל משלוח חינם) — עולה לי משלוח
@@ -25,7 +25,7 @@ export const SHIPPING_COMPANIES = [
   { key: 'hovalot', label: 'הובלות' },
   { key: 'us', label: 'אנחנו', free: true }, // אנחנו מוסרים בעצמנו: ללא עלות, לא יורד מהרווח
 ]
-const COMPANY_COST = { freddy: 42.37, hovalot: 38.14, us: 0 } // ברירת מחדל לפני מע״מ (50 / 45 כולל מע״מ)
+const COMPANY_COST = { freddy: 50, hovalot: 40, us: 0 } // ברירת מחדל לפני מע״מ
 export const setCompanyCost = (key, n) => { if (n !== undefined && n !== null) COMPANY_COST[key] = Number(n) || 0 }
 export const getCompanyCost = key => SHIPPING_COMPANIES.find(c => c.key === key)?.free ? 0 : (COMPANY_COST[key] ?? 0)
 const companyKey = label => SHIPPING_COMPANIES.find(c => c.label === label)?.key

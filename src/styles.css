@@ -973,3 +973,8 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .bell-h{ padding:10px 14px; font-weight:700; font-size:13px; background:color-mix(in srgb, var(--violet) 8%, transparent); position:sticky; top:0; }
 .bell-h.urgent{ color:#2f6fed; }
 .bell-row{ padding:8px 14px; border-bottom:1px solid var(--line); font-size:13.5px; }
+
+/* דפדוף בין הזמנות בחלון ההזמנה */
+.modal-title-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; }
+.modal-title-row h2{ margin:0; flex:1; text-align:center; }
+.modal-title-row .btn:disabled{ opacity:.35; cursor:default; }

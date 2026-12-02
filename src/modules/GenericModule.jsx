@@ -255,6 +255,8 @@ export default function GenericModule({ config, focusId = null }) {
   const allChecked = bulk && filtered.length > 0 && filtered.every(r => selected.has(r.id))
   const toggleAll = () => setSelected(allChecked ? new Set() : new Set(filtered.map(r => r.id)))
   const toggleOne = id => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  // מיקום ההזמנה הפתוחה ברשימה המוצגת (לדפדוף להזמנה הקודמת / הבאה)
+  const editIdx = config.isOrder && editing?.id ? filtered.findIndex(r => r.id === editing.id) : -1
   const colCount = config.columns.length + (config.statusField ? 1 : 0) + (bulk ? 1 : 0)
 
   return (
@@ -424,7 +426,10 @@ export default function GenericModule({ config, focusId = null }) {
       {editing && (
         <EditModal
           config={config}
+          key={editing.id || 'new'}
           initial={editing}
+          onPrev={editIdx > 0 ? () => setEditing(filtered[editIdx - 1]) : null}
+          onNext={editIdx >= 0 && editIdx < filtered.length - 1 ? () => setEditing(filtered[editIdx + 1]) : null}
           onCancel={() => setEditing(null)}
           onSave={handleSave}
           onOrderChanged={reloadOpenOrder}
@@ -1126,7 +1131,7 @@ function ProductBreakdown({ form }) {
   )
 }
 
-export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrderChanged, onStockChanged, title, error }) {
+export function EditModal({ config, initial, onPrev, onNext, onCancel, onSave, onDelete, onOrderChanged, onStockChanged, title, error }) {
   // שדות manualOnly (מסונכרנים מהאתר) לא ניתנים לעריכה בהזמנת אתר
   const fieldsFor = config.fields.filter(f => !(f.manualOnly && initial.wc_order_id))
   const [form, setForm] = useState(() => {
@@ -1140,7 +1145,11 @@ export function EditModal({ config, initial, onCancel, onSave, onDelete, onOrder
   return (
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onCancel() }}>
       <div className={`modal${config.modalWide ? ' wide' : ''}`}>
-        <h2>{title || (initial.id ? (initial.order_number ? `הזמנה #${initial.order_number}` : 'עריכה') : `${config.label.slice(0, -1) || config.label} חדש`)}</h2>
+        <div className="modal-title-row">
+          {(onPrev || onNext) && <button type="button" className="btn btn-ghost" disabled={!onPrev} onClick={onPrev} title="ההזמנה שמעל בטבלה (השינויים שלא נשמרו לא יישמרו)">→ הזמנה קודמת</button>}
+          <h2>{title || (initial.id ? (initial.order_number ? `הזמנה #${initial.order_number}` : 'עריכה') : `${config.label.slice(0, -1) || config.label} חדש`)}</h2>
+          {(onPrev || onNext) && <button type="button" className="btn btn-ghost" disabled={!onNext} onClick={onNext} title="ההזמנה שמתחת בטבלה (השינויים שלא נשמרו לא יישמרו)">הזמנה הבאה ←</button>}
+        </div>
         {error && <div className="err-inline">{error}</div>}
 
         {config.isOrder && initial.id && <OrderPanel order={initial} onChanged={onOrderChanged} />}
