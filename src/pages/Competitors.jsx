@@ -230,6 +230,7 @@ function ComparisonView({ onChanged }) {
   const [loadedAt, setLoadedAt] = useState(null)
   const [f, setF] = useState({ q: '', cat: '', sub: '', store: '', pricier: false, noCost: false, exact: false, withOffers: false, state: '', sort: 'name' })
   const [openId, setOpenId] = useState(null)
+  const [openAdd, setOpenAdd] = useState(false) // החלון המלא נפתח ישר על טופס הוספת קישור למתחרה
   const [expanded, setExpanded] = useState(() => new Set()) // שורות פתוחות בטבלה (טבלת המתחרים בתוך השורה)
   const toggleRow = id => setExpanded(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [scopeOpen, setScopeOpen] = useState(false)   // הגדרות היקף ההשוואה (קטגוריות)
@@ -507,10 +508,11 @@ function ComparisonView({ onChanged }) {
                     <tr className="cmp-expand">
                       <td colSpan={8}>
                         <div className="cmp-expand-in">
-                          <LatestPrices row={r} stores={shownStores} />
                           <div className="cmp-expand-actions">
-                            <button className="btn-add btn-outline" onClick={() => setOpenId(r.id)}>פרטים מלאים, אישור התאמות והיסטוריה</button>
+                            <button className="btn btn-primary" onClick={() => { setOpenAdd(false); setOpenId(r.id) }}>✎ פתיחת הדף המלא: עריכה, אישור התאמות והיסטוריה</button>
+                            <button className="btn-add btn-outline" onClick={() => { setOpenAdd(true); setOpenId(r.id) }}>+ הוספת מתחרה למוצר</button>
                           </div>
+                          <LatestPrices row={r} stores={shownStores} />
                         </div>
                       </td>
                     </tr>
@@ -528,7 +530,7 @@ function ComparisonView({ onChanged }) {
         <span>הפער מחושב מול המחיר שלי באתר, לא כולל משלוח וחריטה. לחיצה על שורה פותחת את המחירים אצל כל המתחרים.</span>
       </p>
 
-      {open && <ProductDrawer row={open} stores={stores || []} onClose={() => setOpenId(null)}
+      {open && <ProductDrawer key={open.id + (openAdd ? ':add' : '')} row={open} stores={stores || []} startAdding={openAdd} onClose={() => { setOpenId(null); setOpenAdd(false) }}
         onPatch={(offerId, patch) => patchOffer(open.id, offerId, patch)} onAdd={offer => addOffer(open.id, offer)}
         onAddStore={() => setAddingStore(true)} />}
       {addingStore && <AddStoreModal stores={allStores} onCancel={() => setAddingStore(false)}
@@ -604,8 +606,8 @@ function OfferCell({ offer, myPrice, showStore }) {
   )
 }
 
-function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
-  const [adding, setAdding] = useState(false)
+function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore, startAdding = false }) {
+  const [adding, setAdding] = useState(startAdding)
   const { openRecord } = useNav()
   const [checks, setChecks] = useState(null)
   const [err, setErr] = useState('')

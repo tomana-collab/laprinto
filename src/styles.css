@@ -1017,4 +1017,4 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .cmp-expand > td{ background:var(--bg, #f8f7f8); padding:10px 14px 14px; }
 .cmp-expand-in{ max-width:980px; }
 .cmp-expand-in .cmp-history{ margin-top:10px; }
-.cmp-expand-actions{ margin-top:10px; }
+.cmp-expand-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
