@@ -773,7 +773,7 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
 // כל מתחרה פעם אחת עם המחיר האחרון שלו (בלי היסטוריה). בטבלה הראשית רק מתחרים שיש להם מחיר;
 // חנויות פעילות בלי הצעה או בלי מחיר מוצגות בנפרד, בקבוצה מקופלת "מתחרים ללא השוואה".
 // כשיש לחנות כמה הצעות למוצר: עדיפות למאושרת, ואז לזו שנבדקה אחרונה.
-// "הרווח שלי במחיר שלו" = אותה נוסחת רווח של המוצר (ללא מע״מ), כאילו המחיר שלי היה המחיר של המתחרה
+// "הרווח שלו" = כמה המתחרה מרוויח במחיר שלו, בהנחה שהוא קונה מהספק באותה עלות שלי (אותה נוסחת רווח של המוצר, ללא מע״מ)
 function LatestPrices({ row, stores }) {
   const best = new Map()
   const rank = o => (o.review_status === 'approved' ? 2 : 1) * 1e13 + (o.checked_at ? new Date(o.checked_at).getTime() : 0)
@@ -794,7 +794,7 @@ function LatestPrices({ row, stores }) {
       {priced.length === 0 ? <div className="cmp-empty">אין עדיין מחיר שנסרק אצל אף מתחרה.</div> : (
         <div className="table-wrap cmp-hist cmp-latest">
           <table className="data-table">
-            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="הרווח שלי (ללא מע״מ) אם הייתי מוכר במחיר של המתחרה">הרווח שלי במחיר שלו</th><th>נבדק</th><th>התאמה</th></tr></thead>
+            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי">הרווח שלו (בעלות שלי)</th><th>נבדק</th><th>התאמה</th></tr></thead>
             <tbody>
               {priced.map(({ store, offer: o }) => {
                 const g = isFinal(o) ? gap(o, row.price) : null
@@ -805,7 +805,7 @@ function LatestPrices({ row, stores }) {
                     <td>{o.url ? <a href={o.url} target="_blank" rel="noopener noreferrer">{ils(o.price)}</a> : ils(o.price)}{o.collection_method === 'manual' && <span className="cmp-offer-manual"> ✎</span>}</td>
                     <td>{g ? <span className={g.diff < 0 ? 'neg' : g.diff > 0 ? 'pos' : ''}><GapText g={g} /></span> : '—'}</td>
                     <td>{c ? (
-                      <span title={`מחיר ${ils(o.price)} ללא מע״מ ${ils(c.priceNoVat)} − קנייה ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · אצלי היום: ${ils(mine.profit)}` : ''}`}>
+                      <span title={`המחיר שלו ${ils(o.price)}, ללא מע״מ ${ils(c.priceNoVat)} − עלות הקנייה שלי ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · הרווח שלי היום: ${ils(mine.profit)}` : ''}`}>
                         <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
                       </span>
                     ) : <span className="cmp-sub">חסרה עלות</span>}</td>
@@ -816,7 +816,7 @@ function LatestPrices({ row, stores }) {
               })}
             </tbody>
           </table>
-          {mine && <div className="cmp-sub" style={{ marginTop: 6 }}>הרווח שלי היום, במחיר {ils(row.price)}: <b>{ils(mine.profit)}</b> ({pct(mine.margin)}). כל הרווחים ללא מע״מ, לפני משלוח.</div>}
+          {mine && <div className="cmp-sub" style={{ marginTop: 6 }}>להשוואה, הרווח שלי היום במחיר {ils(row.price)}: <b>{ils(mine.profit)}</b> ({pct(mine.margin)}). הרווח של המתחרים מחושב לפי עלות הקנייה שלי, ללא מע״מ ולפני משלוח.</div>}
         </div>
       )}
       {rest.length > 0 && (
