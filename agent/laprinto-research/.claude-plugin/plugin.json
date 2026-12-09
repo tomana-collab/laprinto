@@ -1,0 +1,6 @@
+{
+  "name": "laprinto-research",
+  "version": "1.0.0",
+  "description": "סוכן מחקר מתחרים לפורטל Laprinto: מוצא את המוצרים שלנו אצל חנויות מתחרות ושומר התאמות ומחירים דרך ה-API של הפורטל",
+  "author": { "name": "Laprinto" }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "laprinto",
+  "description": "פלאגינים פנימיים של פורטל Laprinto",
+  "owner": {
+    "name": "Laprinto"
+  },
+  "plugins": [
+    {
+      "name": "laprinto-research",
+      "source": "./laprinto-research",
+      "description": "סוכן מחקר מתחרים לפורטל Laprinto: מוצא את המוצרים שלנו אצל חנויות מתחרות ושומר התאמות ומחירים דרך ה-API של הפורטל"
+    }
+  ]
+}
