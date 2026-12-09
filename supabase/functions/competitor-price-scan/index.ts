@@ -262,10 +262,12 @@ async function continueRun(){
   }
   const done=(rows?.length||0)<BATCH;
   const total=(run.success_count||0)+ok,fail=(run.failure_count||0)+bad;
+  // ריצה שלא בדקה אף התאמה (הכול דולג או שאין התאמות בהיקף) היא תקלה, לא הצלחה
+  if(done&&total+fail===0)errs.push({error:"לא נבדק אף מחיר: אין התאמות מאושרות למוצרים שבהיקף ההשוואה"});
   await admin.from("job_runs").update({
    cursor:rows?.length?rows[rows.length-1].offer_id:run.cursor,
    success_count:total,failure_count:fail,errors:errs,locked_until:null,
-   ...(done?{status:fail===0?"success":total===0?"failed":"partial",finished_at:new Date().toISOString()}:{}),
+   ...(done?{status:total+fail===0?"failed":fail===0?"success":total===0?"failed":"partial",finished_at:new Date().toISOString()}:{}),
   }).eq("id",run.id);
   if(!done)chainNext();
   return {run_id:run.id,processed:rows?.length||0,done};

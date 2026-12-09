@@ -48,7 +48,7 @@ class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
 
-// היקף ההשוואה (v_cmp_scope): רק מוצרים עם מק"ט, שיש מהם במחסן, ושהקטגוריה שלהם לא הוחרגה במסך השוואת המחירים
+// היקף ההשוואה (v_cmp_scope): רק מוצרים עם מק"ט, שלא אזלו מהמלאי באתר, ושהקטגוריה שלהם לא הוחרגה במסך השוואת המחירים
 async function scopeIds(): Promise<string[]> {
   const { data, error } = await admin.from('v_cmp_scope').select('id')
   if (error) throw new ApiError(500, error.message)

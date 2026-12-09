@@ -225,7 +225,7 @@ function ComparisonView({ onChanged }) {
       // המלאי שלי לכל מוצר: stock = פנוי אחרי הזמנות פתוחות, reserved = שמור להזמנות פתוחות. מוצר שאוחד למוצר אחר מציג את המלאי של המוצר שאליו אוחד
       supabase.from('product_stock').select('product_id, stock, reserved'),
       supabase.from('product_merges').select('from_product_id, into_product_id'),
-      // היקף ההשוואה: רק מוצרים עם מק"ט, שיש מהם במחסן, ובקטגוריות שלא הוחרגו (v_cmp_scope)
+      // היקף ההשוואה: רק מוצרים עם מק"ט, שלא אזלו מהמלאי באתר, ובקטגוריות שלא הוחרגו (v_cmp_scope)
       supabase.from('v_cmp_scope').select('id'),
     ])
     const inScope = new Set((sc.data || []).map(x => x.id))
@@ -373,7 +373,7 @@ function ComparisonView({ onChanged }) {
       {error && <div className="err-inline">{error}</div>}
       {scopeInfo && (
         <div className="cmp-sub" style={{ margin: '0 0 10px' }}>
-          בהשוואה: <b>{scopeInfo.inScope}</b> מוצרים, רק מה שיש במלאי, עם מק״ט ובקטגוריות שנבחרו
+          בהשוואה: <b>{scopeInfo.inScope}</b> מוצרים, רק מה שבמלאי באתר, עם מק״ט ובקטגוריות שנבחרו
           {scopeInfo.total > scopeInfo.inScope ? ` · ${scopeInfo.total - scopeInfo.inScope} מוצרים מחוץ להשוואה` : ''}
           {' · '}<button type="button" className="link-btn" onClick={() => setScopeOpen(true)}>שינוי קטגוריות</button>
         </div>
