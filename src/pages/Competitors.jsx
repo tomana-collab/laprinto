@@ -362,6 +362,7 @@ function ComparisonView({ onChanged }) {
       // הכי "בסכנה" קודם: המתחרה הכי זול ממני באחוזים; מוצרים בלי השוואה בסוף
       gap: (a, b) => (a.lowestGap?.pct ?? Infinity) - (b.lowestGap?.pct ?? Infinity),
       gap_desc: (a, b) => (b.lowestGap?.pct ?? -Infinity) - (a.lowestGap?.pct ?? -Infinity),
+      avg_gap: (a, b) => (a.avgGap?.pct ?? Infinity) - (b.avgGap?.pct ?? Infinity),
       margin_asc: (a, b) => (hasCost(a) ? a.margin : Infinity) - (hasCost(b) ? b.margin : Infinity),
       margin_desc: (a, b) => (hasCost(b) ? b.margin : -Infinity) - (hasCost(a) ? a.margin : -Infinity),
       stock_desc: (a, b) => siteStock(a).rank - siteStock(b).rank || (a.name || '').localeCompare(b.name || '', 'he'),
@@ -435,6 +436,7 @@ function ComparisonView({ onChanged }) {
           <option value="name">מיון: שם מוצר</option>
           <option value="gap">מיון: מתחרה הכי זול ממני</option>
           <option value="gap_desc">מיון: אני הכי זול</option>
+          <option value="avg_gap">מיון: הממוצע הכי זול ממני</option>
           <option value="price_desc">מיון: מחיר שלי (גבוה לנמוך)</option>
           <option value="price_asc">מיון: מחיר שלי (נמוך לגבוה)</option>
           <option value="margin_asc">מיון: רווחיות (נמוכה קודם)</option>
@@ -463,12 +465,13 @@ function ComparisonView({ onChanged }) {
               <th className="n">המחיר שלי</th>
               <th className="n">רווח (ללא מע״מ)</th>
               <th>הזול ביותר</th>
+              <th title="ממוצע המחירים של המתחרים (מחיר אחד לכל חנות, רק התאמות מאושרות), והמתחרה שהמחיר שלו הכי קרוב לממוצע">ממוצע מתחרים</th>
               <th className="n">מתחרים</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 && (
-              <tr><td className="empty-col" colSpan={8}>
+              <tr><td className="empty-col" colSpan={9}>
                 {rows.length ? 'אין מוצרים שתואמים לסינון' : 'עדיין אין מוצרים במסד'}
               </td></tr>
             )}
@@ -502,11 +505,20 @@ function ComparisonView({ onChanged }) {
                         </div>
                       ) : <span className="cmp-dash">—</span>}
                     </td>
+                    <td className="cmp-low">
+                      {r.avgPrice != null ? (
+                        <div className={`cmp-low-box ${gapCls(r.avgGap, { review_status: 'approved' })}`} title={`ממוצע של ${r.avgStores} מתחרים`}>
+                          <b>{ils(r.avgPrice)}</b>
+                          {r.avgGap && <span className="cmp-low-gap"><GapText g={r.avgGap} /></span>}
+                          {r.avgNear && <div className="cmp-low-store">הקרוב: {r.avgNear.store_name} · {ils(r.avgNear.price)}</div>}
+                        </div>
+                      ) : <span className="cmp-dash">—</span>}
+                    </td>
                     <td className="n">{pricedStores || <span className="cmp-dash">0</span>}</td>
                   </tr>
                   {isOpen && (
                     <tr className="cmp-expand">
-                      <td colSpan={8}>
+                      <td colSpan={9}>
                         <div className="cmp-expand-in">
                           <div className="cmp-expand-actions">
                             <button className="btn btn-primary" onClick={() => { setOpenAdd(false); setOpenId(r.id) }}>✎ פתיחת הדף המלא: עריכה, אישור התאמות והיסטוריה</button>
@@ -562,6 +574,14 @@ function withLowest(r) {
   const priced = r.offers.filter(o => o.price != null && isFinal(o))
   r.lowest = priced.length ? priced.reduce((a, o) => (o.price < a.price ? o : a)) : null
   r.lowestGap = gap(r.lowest, r.price)
+  // ממוצע מתחרים: מחיר אחד לכל חנות (הזול שלה אם יש לה כמה התאמות מאושרות), והמתחרה שהמחיר שלו הכי קרוב לממוצע
+  const perStore = new Map()
+  for (const o of priced) if (!perStore.has(o.store_id) || o.price < perStore.get(o.store_id).price) perStore.set(o.store_id, o)
+  const vals = [...perStore.values()]
+  r.avgPrice = vals.length ? Math.round(vals.reduce((a, o) => a + o.price, 0) / vals.length * 100) / 100 : null
+  r.avgStores = vals.length
+  r.avgNear = vals.length ? vals.reduce((a, o) => (Math.abs(o.price - r.avgPrice) < Math.abs(a.price - r.avgPrice) ? o : a)) : null
+  r.avgGap = gap({ price: r.avgPrice }, r.price)
   return r
 }
 
@@ -685,6 +705,7 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore, start
           <Fact label="רווח משוער (ללא מע״מ)" value={hasCost(row) ? ils(row.profit) : '—'} />
           <Fact label="רווחיות" value={hasCost(row) ? pct(row.margin) : '—'} />
           <Fact label="הזול אצל מתחרה" value={row.lowest ? `${ils(row.lowest.price)} · ${row.lowest.store_name}` : '—'} />
+          <Fact label="ממוצע מתחרים" value={row.avgPrice != null ? `${ils(row.avgPrice)} · ${row.avgStores} מתחרים${row.avgNear ? ` · הקרוב: ${row.avgNear.store_name} ${ils(row.avgNear.price)}` : ''}` : '—'} />
         </div>
         {!hasCost(row) && <p className="cmp-note">לא הוזנה עלות רכישה למוצר, ולכן לא מוצג רווח. אפשר להזין עלות בכרטיס המוצר.</p>}
 

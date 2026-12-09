@@ -1013,7 +1013,7 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .cmp-low-gap{ margin-inline-start:6px; font-size:12px; font-weight:600; }
 .cmp-low-box.c-cheaper .cmp-low-gap{ color:#C7402A; }
 .cmp-low-box.c-pricier .cmp-low-gap{ color:#0B655F; }
-.cmp-low-store{ font-size:11px; color:var(--ink-soft); max-width:140px; overflow:hidden; text-overflow:ellipsis; }
+.cmp-low-store{ font-size:11px; color:var(--ink-soft); max-width:170px; overflow:hidden; text-overflow:ellipsis; }
 .cmp-expand > td{ background:var(--bg, #f8f7f8); padding:10px 14px 14px; }
 .cmp-expand-in{ max-width:980px; }
 .cmp-expand-in .cmp-history{ margin-top:10px; }
