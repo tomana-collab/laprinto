@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { useNav } from '../contexts/NavContext'
 import { useAuth } from '../contexts/AuthContext'
@@ -223,6 +223,8 @@ function ComparisonView({ onChanged }) {
   const [loadedAt, setLoadedAt] = useState(null)
   const [f, setF] = useState({ q: '', cat: '', sub: '', store: '', pricier: false, noCost: false, exact: false, withOffers: false, state: '', sort: 'name' })
   const [openId, setOpenId] = useState(null)
+  const [expanded, setExpanded] = useState(() => new Set()) // שורות פתוחות בטבלה (טבלת המתחרים בתוך השורה)
+  const toggleRow = id => setExpanded(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [scopeOpen, setScopeOpen] = useState(false)   // הגדרות היקף ההשוואה (קטגוריות)
   const [scopeInfo, setScopeInfo] = useState(null)    // { total, inScope }
   const set = (k, v) => setF(s => ({ ...s, [k]: v }))
@@ -443,62 +445,72 @@ function ComparisonView({ onChanged }) {
       <div className="cmp-count">{shown.length} מוצרים{shown.length !== rows.length ? ` מתוך ${rows.length}` : ''}</div>
 
       <div className="table-wrap cmp-wrap">
-        <table className="data-table cmp-table">
+        <table className="data-table cmp-table cmp-compact">
           <thead>
             <tr>
+              <th className="cmp-tog-h" aria-label="פתיחה" />
               <th className="cmp-sticky">מוצר</th>
-              <th>קטגוריה</th>
               <th>מלאי בחנות</th>
               <th className="n">עלות ספק</th>
-              <th className="n">עלות כולל מע״מ</th>
               <th className="n">המחיר שלי</th>
-              <th className="n">רווח משוער (ללא מע״מ)</th>
-              <th className="n">רווחיות</th>
-              <th className="cmp-lowest-h">הזול ביותר אצל מתחרה</th>
-              {shownStores.map(s => (
-                <th key={s.id} className="cmp-store-h" title={s.domain}>
-                  {s.name} <button className="cmp-edit-ico" title="עריכת חנות" aria-label={`עריכת ${s.name}`} onClick={() => setEditingStore(s)}>✎</button>
-                </th>
-              ))}
+              <th className="n">רווח (ללא מע״מ)</th>
+              <th>הזול ביותר</th>
+              <th className="n">מתחרים</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 && (
-              <tr><td className="empty-col" colSpan={9 + shownStores.length}>
+              <tr><td className="empty-col" colSpan={8}>
                 {rows.length ? 'אין מוצרים שתואמים לסינון' : 'עדיין אין מוצרים במסד'}
               </td></tr>
             )}
-            {shown.map(r => (
-              <tr key={r.id} onClick={() => setOpenId(r.id)}>
-                <td className="cmp-sticky">
-                  <div className="cmp-prod">
-                    <ProductThumb src={r.image} />
-                    <div>
-                      <div className="cmp-name">{r.name}</div>
-                      <div className="cmp-sku">{r.sku || 'ללא מק״ט'}</div>
-                    </div>
-                  </div>
-                </td>
-                <td><div className="cmp-cat">{r.category || '—'}</div>{r.subcategory && <div className="cmp-sub">{r.subcategory}</div>}</td>
-                <td><StockBadge row={r} /></td>
-                <td className="n">{hasCost(r) ? ils(r.cost) : <span className="cmp-missing">עלות חסרה</span>}</td>
-                <td className="n">{hasCost(r) ? ils(r.cost_with_vat) : '—'}</td>
-                <td className="n"><b>{r.price > 0 ? ils(r.price) : '—'}</b></td>
-                <td className="n">{hasCost(r) ? <span className={r.profit < 0 ? 'neg' : ''}>{ils(r.profit)}</span> : '—'}</td>
-                <td className="n">{hasCost(r) ? <span className={r.margin < 0 ? 'neg' : ''}>{pct(r.margin)}</span> : '—'}</td>
-                <td className="cmp-lowest">
-                  {r.lowest ? <OfferCell offer={r.lowest} myPrice={r.price} showStore /> : <span className="cmp-dash">—</span>}
-                </td>
-                {shownStores.map(s => {
-                  const offers = r.offers.filter(o => o.store_id === s.id && (!f.exact || o.match_type === 'exact'))
-                  return (
-                    <td key={s.id} className="cmp-cell-td">
-                      {offers.length ? offers.map(o => <OfferCell key={o.offer_id} offer={o} myPrice={r.price} />) : <span className="cmp-dash">—</span>}
+            {shown.map(r => {
+              const isOpen = expanded.has(r.id)
+              const pricedStores = new Set(r.offers.filter(o => o.price != null && isFinal(o)).map(o => o.store_id)).size
+              const g = r.lowestGap
+              return (
+                <Fragment key={r.id}>
+                  <tr className={`cmp-row ${isOpen ? 'is-open' : ''}`} onClick={() => toggleRow(r.id)} aria-expanded={isOpen}>
+                    <td className="cmp-tog">{isOpen ? '▾' : '◂'}</td>
+                    <td className="cmp-sticky">
+                      <div className="cmp-prod">
+                        <ProductThumb src={r.image} />
+                        <div>
+                          <div className="cmp-name">{r.name}</div>
+                          <div className="cmp-sku">{r.sku || 'ללא מק״ט'}{r.category ? <span className="cmp-sub"> · {r.subcategory || r.category}</span> : null}</div>
+                        </div>
+                      </div>
                     </td>
-                  )
-                })}
-              </tr>
-            ))}
+                    <td><StockBadge row={r} /></td>
+                    <td className="n">{hasCost(r) ? ils(r.cost) : <span className="cmp-missing">חסרה</span>}</td>
+                    <td className="n"><b>{r.price > 0 ? ils(r.price) : '—'}</b></td>
+                    <td className="n">{hasCost(r) ? <><span className={r.profit < 0 ? 'neg' : ''}>{ils(r.profit)}</span> <span className="cmp-sub">{pct(r.margin)}</span></> : '—'}</td>
+                    <td className="cmp-low">
+                      {r.lowest ? (
+                        <div className={`cmp-low-box ${gapCls(g, r.lowest)}`} title={r.lowest.store_name}>
+                          <b>{ils(r.lowest.price)}</b>
+                          {g && <span className="cmp-low-gap"><GapText g={g} /></span>}
+                          <div className="cmp-low-store">{r.lowest.store_name}</div>
+                        </div>
+                      ) : <span className="cmp-dash">—</span>}
+                    </td>
+                    <td className="n">{pricedStores || <span className="cmp-dash">0</span>}</td>
+                  </tr>
+                  {isOpen && (
+                    <tr className="cmp-expand">
+                      <td colSpan={8}>
+                        <div className="cmp-expand-in">
+                          <LatestPrices row={r} stores={shownStores} />
+                          <div className="cmp-expand-actions">
+                            <button className="btn-add btn-outline" onClick={() => setOpenId(r.id)}>פרטים מלאים, אישור התאמות והיסטוריה</button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -506,7 +518,7 @@ function ComparisonView({ onChanged }) {
         <span><i className="sw c-cheaper" /> המתחרה זול ממני</span>
         <span><i className="sw c-pricier" /> המתחרה יקר ממני</span>
         <span><i className="sw c-none" /> התאמה שעוד לא אושרה (לא נכנסת לחישובים)</span>
-        <span>הפער מחושב מול המחיר שלי באתר, לא כולל משלוח וחריטה. לחיצה על שורה פותחת פירוט והיסטוריה.</span>
+        <span>הפער מחושב מול המחיר שלי באתר, לא כולל משלוח וחריטה. לחיצה על שורה פותחת את המחירים אצל כל המתחרים.</span>
       </p>
 
       {open && <ProductDrawer row={open} stores={stores || []} onClose={() => setOpenId(null)}

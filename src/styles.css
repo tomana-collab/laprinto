@@ -1003,3 +1003,18 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .period-bar select{ min-width:170px; font-weight:700; }
 .period-bar label{ display:flex; gap:6px; align-items:center; font-size:13px; }
 .engrave-badge{ display:inline-block; margin-inline-start:6px; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:600; background:#f3e8ff; color:#6b21a8; white-space:nowrap; vertical-align:middle; }
+/* טבלת השוואה קומפקטית: שורה לחיצה שנפתחת לטבלת המתחרים */
+.cmp-compact td{ vertical-align:middle; }
+.cmp-compact .cmp-row{ cursor:pointer; }
+.cmp-compact .cmp-row.is-open td{ background:var(--hover-bg); border-bottom-color:transparent; }
+.cmp-compact .cmp-tog-h, .cmp-compact .cmp-tog{ width:28px; padding-inline:6px; text-align:center; color:var(--ink-soft); font-size:12px; }
+.cmp-low-box{ display:inline-block; padding:4px 8px; border-radius:8px; line-height:1.3; white-space:nowrap; }
+.cmp-low-box b{ font-family:'JetBrains Mono',monospace; font-size:13px; }
+.cmp-low-gap{ margin-inline-start:6px; font-size:12px; font-weight:600; }
+.cmp-low-box.c-cheaper .cmp-low-gap{ color:#C7402A; }
+.cmp-low-box.c-pricier .cmp-low-gap{ color:#0B655F; }
+.cmp-low-store{ font-size:11px; color:var(--ink-soft); max-width:140px; overflow:hidden; text-overflow:ellipsis; }
+.cmp-expand > td{ background:var(--bg, #f8f7f8); padding:10px 14px 14px; }
+.cmp-expand-in{ max-width:980px; }
+.cmp-expand-in .cmp-history{ margin-top:10px; }
+.cmp-expand-actions{ margin-top:10px; }
