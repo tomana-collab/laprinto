@@ -794,7 +794,7 @@ function LatestPrices({ row, stores }) {
       {priced.length === 0 ? <div className="cmp-empty">אין עדיין מחיר שנסרק אצל אף מתחרה.</div> : (
         <div className="table-wrap cmp-hist cmp-latest">
           <table className="data-table">
-            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי">הרווח שלו (בעלות שלי)</th><th title="הרווח שלי ליחידה (ללא מע״מ) אם אמכור במחיר המכירה של המתחרה, לפי מחיר הקנייה שלי">אם אשווה למחיר שלו</th><th>נבדק</th><th>התאמה</th></tr></thead>
+            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי">הרווח שלו (בעלות שלי)</th><th title="הרווח שלי ליחידה (ללא מע״מ): המחיר שלי פחות מחיר הקנייה שלי">הרווח שלי</th><th>נבדק</th><th>התאמה</th></tr></thead>
             <tbody>
               {priced.map(({ store, offer: o }) => {
                 const g = isFinal(o) ? gap(o, row.price) : null
@@ -809,9 +809,9 @@ function LatestPrices({ row, stores }) {
                         <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
                       </span>
                     ) : <span className="cmp-sub">חסרה עלות</span>}</td>
-                    <td>{c ? (
-                      <span title={`מחיר המכירה שלו ${ils(o.price)} (ללא מע״מ ${ils(c.priceNoVat)}) − מחיר הקנייה שלי ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · היום אני מרוויח ${ils(mine.profit)}` : ''}`}>
-                        <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
+                    <td>{mine ? (
+                      <span title={`המחיר שלי ${ils(row.price)} (ללא מע״מ ${ils(mine.priceNoVat)}) − מחיר הקנייה שלי ${ils(mine.costAfterDiscount)} − סליקה ${ils(mine.clearingFee)}${mine.extra ? ` − הוצאות נלוות ${ils(mine.extra)}` : ''}`}>
+                        <b className={mine.profit < 0 ? 'neg' : ''}>{ils(mine.profit)}</b> <span className="cmp-sub">({pct(mine.margin)})</span>
                       </span>
                     ) : '—'}</td>
                     <td>{o.checked_at ? <span dir="ltr">{formatDateTime(o.checked_at)}</span> : '—'}</td>
@@ -821,7 +821,7 @@ function LatestPrices({ row, stores }) {
               })}
             </tbody>
           </table>
-          {mine && <div className="cmp-sub" style={{ marginTop: 6 }}>להשוואה, הרווח שלי היום במחיר {ils(row.price)}: <b>{ils(mine.profit)}</b> ({pct(mine.margin)}). הרווח של המתחרים מחושב לפי עלות הקנייה שלי, ללא מע״מ ולפני משלוח.</div>}
+          {mine && <div className="cmp-sub" style={{ marginTop: 6 }}>הרווח שלי = המחיר שלי ({ils(row.price)}) פחות מחיר הקנייה שלי. הרווח שלו = המחיר שלו פחות אותו מחיר קנייה. ללא מע״מ, לפני משלוח.</div>}
         </div>
       )}
       {rest.length > 0 && (
