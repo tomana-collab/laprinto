@@ -1,15 +1,15 @@
 openapi: 3.1.0
 info:
   title: Laprinto Competitor Research API
-  version: "1.0"
-  description: Restricted API for competitor research. Products and competitors only. No orders, customers, costs or profit.
+  version: "2.0"
+  description: Restricted API for Laprinto competitor research. Products and competitors only. No orders, customers, costs or profit. One endpoint; the "action" field selects the operation. New offers are always saved as pending; existing offers are never overwritten.
 servers:
   - url: https://oicyoddiruiryktaupem.supabase.co/functions/v1
 paths:
   /competitor-research-api:
     post:
       operationId: research
-      summary: Run one research action (see the action field)
+      summary: Run one research action. Call it once per action; never batch several actions in one call.
       requestBody:
         required: true
         content:
