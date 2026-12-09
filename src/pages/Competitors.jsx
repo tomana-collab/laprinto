@@ -124,6 +124,8 @@ const STATE_LABELS = {
   in_stock: 'במלאי בחנות',
   no_stock: 'לא במלאי בחנות',
   engraving: 'עם חריטה באתר',
+  low_profit: 'רווח מתחת ל-₪70',
+  low_profit_engr: 'עם חריטה ורווח מתחת ל-₪120',
   no_engraving: 'בלי חריטה באתר',
 }
 const STATE_TESTS = {
@@ -136,6 +138,9 @@ const STATE_TESTS = {
   in_stock: r => r.site_stock === 'instock',
   no_stock: r => r.site_stock !== 'instock',
   engraving: r => r.engraving,
+  // רווח המוצר ללא מע״מ (אותו רווח שבעמודה), רק למוצרים שיש להם עלות
+  low_profit: r => hasCost(r) && r.profit < 70,
+  low_profit_engr: r => r.engraving && hasCost(r) && r.profit < 120,
   no_engraving: r => !r.engraving,
 }
 
@@ -412,6 +417,8 @@ function ComparisonView({ onChanged }) {
         <Kpi label="מתחרה זול ממני" value={cheaper.length} tone={cheaper.length ? 'neg' : ''} onClick={() => setF(s => ({ ...s, pricier: true, sort: 'gap' }))} />
         <Kpi label="המחיר שלי הכי נמוך" value={iAmCheapest.length} tone={iAmCheapest.length ? 'pos' : ''} />
         <Kpi label="חסרה עלות רכישה" value={missingCost.length} tone={missingCost.length ? 'warn' : ''} onClick={() => set('noCost', true)} />
+        {(() => { const n = rows.filter(STATE_TESTS.low_profit).length; return <Kpi label="רווח מתחת ל-₪70" value={n} sub="ללא מע״מ, למוצר" tone={n ? 'warn' : ''} onClick={() => set('state', 'low_profit')} /> })()}
+        {(() => { const n = rows.filter(STATE_TESTS.low_profit_engr).length; return <Kpi label="חריטה ורווח מתחת ל-₪120" value={n} sub="ללא מע״מ, למוצר" tone={n ? 'warn' : ''} onClick={() => set('state', 'low_profit_engr')} /> })()}
       </div>
 
       <div className="cmp-filters">
