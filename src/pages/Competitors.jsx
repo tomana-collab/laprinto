@@ -138,21 +138,21 @@ function ScopeSettings({ onClose, onChanged }) {
   const [excluded, setExcluded] = useState(new Set())
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const [q, setQ] = useState('')
   async function load() {
-    const [p, ex, st] = await Promise.all([
-      supabase.from('products').select('id, sku, category, subcategory, wc_categories').eq('status', 'פעיל').is('wc_removed_at', null),
+    const [p, ex] = await Promise.all([
+      supabase.from('products').select('id, sku, category, subcategory, wc_categories, stock_status').eq('status', 'פעיל').is('wc_removed_at', null),
       supabase.from('cmp_excluded_categories').select('name'),
-      supabase.from('product_stock').select('product_id, stock, reserved'),
     ])
     if (p.error || ex.error) { setErr((p.error || ex.error).message); setCats([]); return }
-    const phys = new Map((st.data || []).map(x => [x.product_id, (Number(x.stock) || 0) + (Number(x.reserved) || 0)]))
     const map = new Map()
     for (const r of p.data) {
       const names = new Set([r.category, r.subcategory, ...(Array.isArray(r.wc_categories) ? r.wc_categories : [])].filter(Boolean))
       for (const n of names) {
         const e = map.get(n) || { name: n, total: 0, inStock: 0 }
         e.total++
-        if ((r.sku || '').trim() && phys.get(r.id) > 0) e.inStock++
+        // אותו תנאי כמו v_cmp_scope: יש מק"ט ולא אזל מהמלאי באתר
+        if ((r.sku || '').trim() && r.stock_status !== 'outofstock') e.inStock++
         map.set(n, e)
       }
     }
@@ -160,37 +160,50 @@ function ScopeSettings({ onClose, onChanged }) {
     setExcluded(new Set((ex.data || []).map(x => x.name)))
   }
   useEffect(() => { load() }, [])
-  async function toggle(name) {
-    setBusy(name); setErr('')
-    const on = excluded.has(name)
-    const { error } = on
-      ? await supabase.from('cmp_excluded_categories').delete().eq('name', name)
-      : await supabase.from('cmp_excluded_categories').insert({ name, created_by: user?.email || '' })
+  // include = true מחזיר להשוואה, false מחריג. names = קטגוריה אחת או כמה (סימון/ניקוי הכל)
+  async function setIncluded(names, include) {
+    const list = names.filter(n => excluded.has(n) === include)
+    if (!list.length) return
+    setBusy(list.length === 1 ? list[0] : '*'); setErr('')
+    const { error } = include
+      ? await supabase.from('cmp_excluded_categories').delete().in('name', list)
+      : await supabase.from('cmp_excluded_categories').insert(list.map(name => ({ name, created_by: user?.email || '' })))
     setBusy('')
     if (error) { setErr(error.message); return }
-    setExcluded(s => { const n = new Set(s); on ? n.delete(name) : n.add(name); return n })
+    setExcluded(s => { const n = new Set(s); for (const x of list) include ? n.delete(x) : n.add(x); return n })
     onChanged?.()
   }
+  const shown = (cats || []).filter(c => !q.trim() || c.name.includes(q.trim()))
+  const excludedCount = (cats || []).filter(c => excluded.has(c.name)).length
   return (
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal">
         <h2>⚙️ הגדרות השוואת מחירים</h2>
         <div className="settings-readonly">
-          בהשוואה נכללים רק מוצרים <b>שיש מהם במלאי</b> ו<b>שיש להם מק״ט</b>. כאן בוחרים אילו קטגוריות נכללות.
+          בהשוואה נכללים רק מוצרים <b>שלא אזלו מהמלאי באתר</b> ו<b>שיש להם מק״ט</b>. כאן בוחרים אילו קטגוריות נכללות.
           קטגוריה מסומנת = בהשוואה. מוצר בקטגוריה שהוסר ממנה הסימון לא יוצג כאן, לא ייסרק אוטומטית ולא יישלח לסוכן המחקר.
         </div>
         {err && <div className="err-inline">{err}</div>}
-        {cats === null ? <div className="loading">טוען קטגוריות...</div> : (
+        {cats === null ? <div className="loading">טוען קטגוריות...</div> : (<>
+          <div className="scope-tools">
+            <input type="search" placeholder="חיפוש קטגוריה..." value={q} onChange={e => setQ(e.target.value)} />
+            <button type="button" className="btn-add btn-outline" disabled={!!busy} onClick={() => setIncluded(shown.map(c => c.name), true)}>סימון הכל</button>
+            <button type="button" className="btn-add btn-outline" disabled={!!busy} onClick={() => setIncluded(shown.map(c => c.name), false)}>החרגת הכל</button>
+          </div>
+          <div className="cmp-sub" style={{ margin: '0 0 6px' }}>
+            {cats.length - excludedCount} קטגוריות בהשוואה · {excludedCount} מוחרגות{q.trim() ? ` · מוצגות ${shown.length} לפי החיפוש` : ''}
+          </div>
           <div className="scope-list">
-            {cats.map(c => (
+            {shown.map(c => (
               <label key={c.name} className={`scope-row${excluded.has(c.name) ? ' off' : ''}`}>
-                <input type="checkbox" checked={!excluded.has(c.name)} disabled={busy === c.name} onChange={() => toggle(c.name)} />
+                <input type="checkbox" checked={!excluded.has(c.name)} disabled={!!busy} onChange={() => setIncluded([c.name], excluded.has(c.name))} />
                 <span className="scope-name">{c.name}</span>
                 <span className="cmp-sub">{c.inStock} במלאי עם מק״ט · {c.total} באתר</span>
               </label>
             ))}
+            {!shown.length && <div className="cmp-sub" style={{ padding: 10 }}>לא נמצאו קטגוריות</div>}
           </div>
-        )}
+        </>)}
         <div className="modal-actions"><button className="btn btn-primary" onClick={onClose}>סגירה</button></div>
       </div>
     </div>

@@ -906,6 +906,8 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .scope-row input{ width:auto; }
 .scope-name{ flex:1; font-weight:600; }
 .scope-row.off .scope-name{ color:var(--ink-soft); text-decoration:line-through; }
+.scope-tools{ display:flex; gap:8px; align-items:center; margin:10px 0 6px; }
+.scope-tools input{ flex:1; }
 
 /* מוצר / הזמנה עם חריטה אישית: תא שם המוצר בצהוב מרקר עם כיתוב שחור (גם במצב כהה) */
 .data-table tbody td.eng-cell{ background:#fff200; color:#000; }
