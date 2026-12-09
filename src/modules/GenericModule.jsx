@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
@@ -10,6 +10,8 @@ import ProductStock from '../components/ProductStock'
 import ReadyButton from '../components/ReadyButton'
 import OrderLog from '../components/OrderLog'
 import LineCostPicker from '../components/LineCostPicker'
+import { periodFinance } from '../lib/finance'
+import { periodChoices, rangeOf, periodName, currentMonthKey } from '../lib/periods'
 import { isCountedOrder, ORDER_STATUS_LABELS, FINANCE_START, formatDate, formatDateDots } from '../lib/format'
 import { useNav } from '../contexts/NavContext'
 import { useLiveReload } from '../lib/useLive'
@@ -459,56 +461,55 @@ function ProductsSummary({ rows }) {
 }
 
 function OrdersSummary({ rows: allRows }) {
-  // ביטולים/החזרים/ממתינות לתשלום לא נספרים כמכירה; הסיכום נספר מ-FINANCE_START ואילך
-  const rows = allRows.filter(isCountedOrder).filter(r => String(r.order_date || r.created_at || '').slice(0, 10) >= FINANCE_START)
-  // הוצאות = קליטת תעודות ספק (ללא מע״מ) מאותו תאריך
-  const [receipts, setReceipts] = useState(null)
-  const [sold, setSold] = useState(null) // מכירות לסיטונאות ומוצרים שנלקחו בעלות: נכנסים להכנסות ולרווח
-  const [returns, setReturns] = useState(null) // סחורה שהוחזרה לספקים: יורדת מההוצאות
-  const [general, setGeneral] = useState(null) // הוצאות כלליות (אדמין בלבד; לעובד — ריק)
+  // כל הסיכומים לפי התקופה שנבחרה (ברירת מחדל: החודש הנוכחי), באותם כללים של הדשבורד והסיכומים החודשיים (src/lib/finance.js)
+  const [data, setData] = useState(null)
+  const [period, setPeriod] = useState(currentMonthKey)
+  const [custom, setCustom] = useState({ from: '', to: '' })
+  const { months, quarters } = periodChoices()
   useEffect(() => {
-    supabase.from('stock_receipts').select('doc_date, created_at, stock_receipt_items(quantity, unit_cost, discount_percent)')
-      .then(({ data }) => setReceipts(data || []))
-    supabase.from('expenses').select('amount, includes_vat, expense_date, created_at')
-      .then(({ data }) => setGeneral(data || []))
-    supabase.from('stock_writeoffs').select('kind, quantity, unit_cost, unit_price, sold_date, created_at, products(cost_with_vat)').in('kind', [WHOLESALE, 'נלקח בעלות'])
-      .then(({ data }) => setSold(data || []))
-    supabase.from('stock_writeoffs').select('kind, quantity, unit_price, sold_date').eq('kind', SUPPLIER_RETURN)
-      .then(({ data }) => setReturns(data || []))
+    Promise.all([
+      supabase.from('stock_receipts').select('doc_date, created_at, stock_receipt_items(quantity, unit_cost, discount_percent)'),
+      supabase.from('expenses').select('amount, includes_vat, expense_date, created_at'), // לעובד שאינו אדמין חוזר ריק
+      supabase.from('stock_writeoffs').select('kind, quantity, unit_cost, unit_price, sold_date, created_at, products(cost_with_vat)'),
+    ]).then(([r, x, w]) => setData({ receipts: r.data || [], expenses: x.data || [], writeoffs: w.data || [] }))
   }, [])
-  const expenses = receipts && general && returns ? receiptsTotalNoVat(receipts, FINANCE_START) - returnsInRange(returns, FINANCE_START).reduce((a, w) => a + returnNet(w), 0) + expensesInRange(general, FINANCE_START).reduce((a, e) => a + expenseNoVat(e), 0) : null
-  // הכנסות ללא מע״מ: מכירות (אחרי קופונים) + מה שהלקוחות שילמו על משלוח
-  const totalQuantity = rows.reduce((a, r) => a + (r.quantity || 0), 0)
-  // רווח ללא מע״מ רק על שורות עם עלות ידועה (מקושרות למוצר שהוזנה לו עלות)
-  const lines = rows.map(calcOrder)
-  const totalRevenue = lines.reduce((a, l) => a + l.paidNoVat, 0)
-  const estimatedShip = lines.filter(l => l.shipEstimated).length
-  const known = lines.filter(l => l.profit !== null)
-  const totalProfit = known.reduce((a, l) => a + l.profit, 0)
-  const unknownCount = lines.length - known.length
-  const totalDiscount = lines.reduce((a, l) => a + l.discount, 0)
-  // סיטונאות ומוצרים שנלקחו בעלות (מ-FINANCE_START, לפי תאריך המכירה / הרישום): התשלום נספר בהכנסות וההפרש מהעלות ברווח
-  const extra = (sold || []).filter(w => (w.kind === WHOLESALE ? wholesaleDay(w) : String(w.created_at).slice(0, 10)) >= FINANCE_START)
-    .map(w => ({ kind: w.kind, units: Number(w.quantity) || 0, ...calcWholesale(w.kind === WHOLESALE ? w : { ...w, unit_price: w.unit_price ?? w.unit_cost }) }))
-  const wh = extra.filter(x => x.kind === WHOLESALE), tk = extra.filter(x => x.kind !== WHOLESALE)
-  const sumOf = (list, f) => list.reduce((a, x) => a + f(x), 0)
-  const wholesaleSales = sumOf(wh, x => x.sale), wholesaleProfit = sumOf(wh, x => x.profit || 0), takenPaid = sumOf(tk, x => x.sale), takenProfit = sumOf(tk, x => x.profit || 0)
-  const incomeAll = totalRevenue + wholesaleSales + takenPaid
-  const profitAll = totalProfit + wholesaleProfit + takenProfit
-  const balance = expenses === null || sold === null ? null : incomeAll - expenses
+  const orders = useMemo(() => allRows.flatMap(g => g.lines || [g]), [allRows])
+  const [from, to] = rangeOf(period, custom)
+  const f = useMemo(() => data ? periodFinance({ orders, ...data }, from, to) : null, [data, orders, from, to])
+
+  const idx = months.findIndex(m => m.key === period)
+  const step = d => { const m = months[idx + d]; if (m) setPeriod(m.key) } // months: מהחדש לישן
+  const money = n => `₪${Math.round(n).toLocaleString('he-IL')}`
+  const profitAll = f ? f.grossProfit + f.wholesaleProfit + f.takenProfit : 0
   return (
-    <div className="summary-row">
-      <div className="summary-card"><span>סה"כ הזמנות (מ-{formatDate(FINANCE_START)})</span><b>{rows.length}</b></div>
-      <div className="summary-card"><span>סה"כ יחידות</span><b>{totalQuantity}</b></div>
-      <div className="summary-card"><span>סה"כ הכנסות ללא מע״מ (אחרי קופונים, כולל משלוח ששולם{wholesaleSales ? ` + סיטונאות ₪${wholesaleSales.toFixed(0)}` : ''}{takenPaid ? ` + נלקח בעלות ₪${takenPaid.toFixed(0)}` : ''})</span><b className="pos">₪{incomeAll.toFixed(0)}</b></div>
-      <div className="summary-card"><span>הוצאות ללא מע״מ (קליטת תעודות{returns?.length ? ' פחות החזרות לספקים' : ''} + הוצאות כלליות)</span><b className="neg">{expenses === null ? '...' : `₪${expenses.toFixed(0)}`}</b></div>
-      <div className="summary-card"><span>הכנסות פחות הוצאות</span><b className={balance === null || balance >= 0 ? 'pos' : 'neg'}>{balance === null ? '...' : <>₪{balance.toFixed(0)} <small>ללא מע״מ</small></>}</b></div>
-      {totalDiscount > 0 && <div className="summary-card"><span>הנחות קופונים</span><b className="neg">−₪{totalDiscount.toFixed(0)}</b></div>}
-      <div className="summary-card">
-        <span>רווח ממכירות{unknownCount > 0 ? ` (${unknownCount} הזמנות בלי עלות)` : ''}{estimatedShip > 0 ? ` · ${estimatedShip} הזמנות עם משלוח לפי ממוצע (לא נבחרה חברת שליחויות)` : ''} · הזמנות ₪{totalProfit.toFixed(0)}{wh.length ? ` + סיטונאות ₪${wholesaleProfit.toFixed(0)}` : ''}{tk.length ? ` + נלקח בעלות ₪${takenProfit.toFixed(0)}` : ''}</span>
-        <b className={profitAll >= 0 ? 'pos' : 'neg'}>₪{profitAll.toFixed(0)} <small>ללא מע״מ</small></b>
+    <>
+      <div className="period-bar">
+        <button type="button" className="cmp-tool" disabled={idx < 0 || idx >= months.length - 1} onClick={() => step(1)} title="החודש הקודם">→ חודש קודם</button>
+        <select value={period} onChange={e => setPeriod(e.target.value)} aria-label="תקופת הסיכום">
+          <optgroup label="חודשים">{months.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}</optgroup>
+          <optgroup label="רבעונים">{quarters.map(q => <option key={q.key} value={q.key}>{q.label}</option>)}</optgroup>
+          <optgroup label="אחר"><option value="all">כל התקופה (מ-{formatDate(FINANCE_START)})</option><option value="custom">מותאם אישית</option></optgroup>
+        </select>
+        <button type="button" className="cmp-tool" disabled={idx <= 0} onClick={() => step(-1)} title="החודש הבא">חודש הבא ←</button>
+        {period === 'custom' && <>
+          <label>מתאריך <input type="date" value={custom.from} onChange={e => setCustom({ ...custom, from: e.target.value })} /></label>
+          <label>עד תאריך <input type="date" value={custom.to} onChange={e => setCustom({ ...custom, to: e.target.value })} /></label>
+        </>}
+        <span className="cmp-sub">הסיכומים שלמטה נכונים לתקופה: <b>{periodName(period, custom) || '—'}</b>. הטבלה למטה מוצגת לפי הסינון שלה.</span>
       </div>
-    </div>
+      <div className="summary-row">
+        <div className="summary-card"><span>סה"כ הזמנות בתקופה</span><b>{f ? f.orders : '...'}</b></div>
+        <div className="summary-card"><span>סה"כ יחידות</span><b>{f ? f.units : '...'}</b></div>
+        <div className="summary-card"><span>סה"כ הכנסות ללא מע״מ (אחרי קופונים, כולל משלוח ששולם{f?.wholesaleSales ? ` + סיטונאות ${money(f.wholesaleSales)}` : ''}{f?.takenPaid ? ` + נלקח בעלות ${money(f.takenPaid)}` : ''})</span><b className="pos">{f ? money(f.periodIncome) : '...'}</b></div>
+        <div className="summary-card"><span>הוצאות ללא מע״מ (קליטת תעודות{f?.returned ? ' פחות החזרות לספקים' : ''} + הוצאות כלליות)</span><b className="neg">{f ? money(f.paid) : '...'}</b></div>
+        <div className="summary-card"><span>הכנסות פחות הוצאות</span><b className={!f || f.balance >= 0 ? 'pos' : 'neg'}>{f ? <>{money(f.balance)} <small>ללא מע״מ</small></> : '...'}</b></div>
+        {f?.discount > 0 && <div className="summary-card"><span>הנחות קופונים</span><b className="neg">−{money(f.discount)}</b></div>}
+        <div className="summary-card">
+          <span>רווח ממכירות{f?.unknownCount > 0 ? ` (${f.unknownCount} הזמנות בלי עלות)` : ''}{f?.estimatedShip > 0 ? ` · ${f.estimatedShip} הזמנות עם משלוח לפי ממוצע (לא נבחרה חברת שליחויות)` : ''} · הזמנות {f ? money(f.grossProfit) : '...'}{f?.wholesaleUnits ? ` + סיטונאות ${money(f.wholesaleProfit)}` : ''}{f?.takenUnits ? ` + נלקח בעלות ${money(f.takenProfit)}` : ''}</span>
+          <b className={profitAll >= 0 ? 'pos' : 'neg'}>{f ? money(profitAll) : '...'} <small>ללא מע״מ</small></b>
+        </div>
+      </div>
+    </>
   )
 }
 

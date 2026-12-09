@@ -995,3 +995,8 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .status-chip.warn{ border-color:var(--coral); }
 .data-table input.ship-date-input{ font-size:12px; padding:2px 4px; border-radius:6px; max-width:130px; }
 .cost-pick{ margin-top:4px; font-size:12px; } .cost-pick select{ max-width:260px; font-size:12px; margin-top:4px; }
+
+/* בחירת תקופה לסיכומי ההזמנות */
+.period-bar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
+.period-bar select{ min-width:170px; font-weight:700; }
+.period-bar label{ display:flex; gap:6px; align-items:center; font-size:13px; }

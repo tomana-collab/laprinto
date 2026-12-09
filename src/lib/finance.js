@@ -58,7 +58,7 @@ export function periodFinance({ orders, receipts, expenses, writeoffs }, rawFrom
   const vatOnSales = (ordersIncomeVat - ordersIncome) + wholesaleSales * VAT_RATE
   const vatOnExpenses = (receiptsVat - returned * (1 + VAT_RATE) - receiptsNoVat + returned) + generalVat
   return {
-    orders: groups.length, ordersIncome, ordersIncomeVat, saleKnown, shipPaidKnown, cogs, shipKnown, fees, grossProfit,
+    orders: groups.length, units: sum(groups, g => Number(g.quantity) || 0), unknownCount: calcs.length - known.length, estimatedShip: calcs.filter(c => c.shipEstimated).length, discount: sum(calcs, c => c.discount), ordersIncome, ordersIncomeVat, saleKnown, shipPaidKnown, cogs, shipKnown, fees, grossProfit,
     wholesaleUnits, wholesaleSales, wholesaleCost, wholesaleProfit, takenUnits, takenPaid, takenCost, takenProfit,
     writeoffUnits, writeoffCost, giveUnits, giveCost, returned, periodIncome, periodIncomeVat: ordersIncomeVat + (takenPaid + wholesaleSales) * (1 + VAT_RATE),
     receiptsNoVat, generalNoVat, paid, balance: periodIncome - paid, vatOnSales, vatOnExpenses, vatToPay: vatOnSales - vatOnExpenses,
