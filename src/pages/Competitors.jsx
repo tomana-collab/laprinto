@@ -98,17 +98,18 @@ export default function Competitors() {
 }
 
 // סינון לפי מצב המוצר במעקב המתחרים
-// מלאי שלי: available = פנוי אחרי הזמנות פתוחות; physical = מה שיש פיזית במחסן (פנוי + שמור)
-function stockFields(x) {
-  const available = Number(x?.stock) || 0
-  const reserved = Number(x?.reserved) || 0
-  return { available, reserved, physical: available + reserved }
+// מלאי בחנות (האתר, WooCommerce): ההשוואה נעשית לפי מה שזמין למכירה באתר, לא לפי מלאי המחסן
+const SITE_STOCK = {
+  instock: { label: 'במלאי בחנות', cls: 'sup-in_stock', rank: 0 },
+  onbackorder: { label: 'בהזמנה מראש', cls: '', rank: 1 },
+  outofstock: { label: 'אזל בחנות', cls: 'sup-out_of_stock', rank: 3 },
 }
+const siteStock = r => SITE_STOCK[r.site_stock] || { label: 'לא ידוע', cls: '', rank: 2 }
 function StockBadge({ row }) {
-  if (row.available > 0) return <span className="sup-stock sup-in_stock" title={`${row.physical} יחידות במחסן${row.reserved ? `, מהן ${row.reserved} שמורות להזמנות פתוחות` : ''}`}>במלאי · {row.available}</span>
-  if (row.physical > 0) return <span className="sup-stock" title={`${row.physical} יחידות במחסן, כולן שמורות להזמנות פתוחות`}>שמור להזמנות · {row.physical}</span>
-  return <span className="sup-stock sup-out_of_stock" title={row.available < 0 ? `חוסר של ${-row.available} יחידות: הוזמן ועוד לא נקלט` : 'אין יחידות במחסן'}>{row.available < 0 ? `חסר ${-row.available}` : 'אין במלאי'}</span>
+  const x = siteStock(row)
+  return <span className={`sup-stock ${x.cls}`} title="המלאי באתר, לפי הסנכרון האחרון מ-WooCommerce">{x.label}{row.site_qty > 0 ? ` · ${row.site_qty}` : ''}</span>
 }
+
 const STATE_LABELS = {
   none: 'ללא מתחרים',
   research: 'ממתינים למחקר',
@@ -116,8 +117,8 @@ const STATE_LABELS = {
   approved: 'התאמה מאושרת',
   rejected: 'התאמה שנדחתה',
   scan_failed: 'סריקת מחיר נכשלה',
-  in_stock: 'יש לי במלאי',
-  no_stock: 'אין לי במלאי',
+  in_stock: 'במלאי בחנות',
+  no_stock: 'לא במלאי בחנות',
 }
 const STATE_TESTS = {
   none: r => r.offers.length === 0,
@@ -126,8 +127,8 @@ const STATE_TESTS = {
   approved: r => r.offers.some(o => o.review_status === 'approved'),
   rejected: r => r.rejected.length > 0,
   scan_failed: r => r.offers.some(o => o.review_status === 'approved' && o.last_scan && o.last_scan !== 'success'),
-  in_stock: r => r.physical > 0,
-  no_stock: r => !(r.physical > 0),
+  in_stock: r => r.site_stock === 'instock',
+  no_stock: r => r.site_stock !== 'instock',
 }
 
 // הגדרות היקף השוואת המחירים: אילו קטגוריות נכללות. קטגוריה מוחרגת = מוצר שהקטגוריה הראשית, תת הקטגוריה
@@ -228,22 +229,17 @@ function ComparisonView({ onChanged }) {
 
   async function load() {
     setError('')
-    const [m, s, p, pr, sa, st, mg, sc] = await Promise.all([
+    const [m, s, p, pr, sa, sc] = await Promise.all([
       supabase.from('v_competitor_matrix').select('*'),
       supabase.from('competitor_stores').select('id, name, domain, enabled, priority').order('priority'),
-      supabase.from('products').select('id, cost, cost_with_vat, extra_expenses, price, profit, margin_percent, wc_product_id, wc_parent_id, supplier_url, image_url, status, stock_status, wc_removed_at'),
+      supabase.from('products').select('id, cost, cost_with_vat, extra_expenses, price, profit, margin_percent, wc_product_id, wc_parent_id, supplier_url, image_url, status, stock_status, stock_quantity, wc_removed_at'),
       // מוצרים שממתינים למחקר מתחרים, והניסיון האחרון של סריקת מחיר לכל התאמה (לסינון "סריקה נכשלה")
       supabase.from('v_products_pending_research').select('id'),
       supabase.from('competitor_scan_attempts').select('offer_id, result, attempted_at').order('attempted_at', { ascending: false }).limit(1000),
-      // המלאי שלי לכל מוצר: stock = פנוי אחרי הזמנות פתוחות, reserved = שמור להזמנות פתוחות. מוצר שאוחד למוצר אחר מציג את המלאי של המוצר שאליו אוחד
-      supabase.from('product_stock').select('product_id, stock, reserved'),
-      supabase.from('product_merges').select('from_product_id, into_product_id'),
       // היקף ההשוואה: רק מוצרים עם מק"ט, שלא אזלו מהמלאי באתר, ובקטגוריות שלא הוחרגו (v_cmp_scope)
       supabase.from('v_cmp_scope').select('id'),
     ])
     const inScope = new Set((sc.data || []).map(x => x.id))
-    const stockOf = new Map((st.data || []).map(x => [x.product_id, x]))
-    const mergedInto = new Map((mg.data || []).map(x => [x.from_product_id, x.into_product_id]))
     const pendingResearch = new Set((pr.data || []).map(x => x.id))
     const lastScan = new Map()
     for (const a of sa.data || []) if (!lastScan.has(a.offer_id)) lastScan.set(a.offer_id, a.result)
@@ -268,7 +264,7 @@ function ComparisonView({ onChanged }) {
           extra_expenses: num(pr.extra_expenses), price: num(pr.price ?? r.my_price),
           profit: num(pr.profit ?? r.calculated_profit), margin: num(pr.margin_percent ?? r.calculated_margin_percent),
           offers: [], rejected: [], research: pendingResearch.has(r.product_id),
-          ...stockFields(stockOf.get(mergedInto.get(r.product_id) || r.product_id)),
+          site_stock: pr.stock_status || null, site_qty: num(pr.stock_quantity),
         }
         byProduct.set(r.product_id, row)
       }
@@ -357,7 +353,7 @@ function ComparisonView({ onChanged }) {
       gap_desc: (a, b) => (b.lowestGap?.pct ?? -Infinity) - (a.lowestGap?.pct ?? -Infinity),
       margin_asc: (a, b) => (hasCost(a) ? a.margin : Infinity) - (hasCost(b) ? b.margin : Infinity),
       margin_desc: (a, b) => (hasCost(b) ? b.margin : -Infinity) - (hasCost(a) ? a.margin : -Infinity),
-      stock_desc: (a, b) => b.physical - a.physical || (a.name || '').localeCompare(b.name || '', 'he'),
+      stock_desc: (a, b) => siteStock(a).rank - siteStock(b).rank || (a.name || '').localeCompare(b.name || '', 'he'),
     }[f.sort]
     return [...list].sort(by)
   }, [rows, f])
@@ -432,7 +428,7 @@ function ComparisonView({ onChanged }) {
           <option value="price_asc">מיון: מחיר שלי (נמוך לגבוה)</option>
           <option value="margin_asc">מיון: רווחיות (נמוכה קודם)</option>
           <option value="margin_desc">מיון: רווחיות (גבוהה קודם)</option>
-          <option value="stock_desc">מיון: מלאי שלי (הכי הרבה קודם)</option>
+          <option value="stock_desc">מיון: מלאי בחנות (במלאי קודם)</option>
         </select>
         <div className="cmp-chips">
           <Chip on={f.withOffers} onClick={() => set('withOffers', !f.withOffers)}>רק עם השוואה</Chip>
@@ -451,7 +447,7 @@ function ComparisonView({ onChanged }) {
             <tr>
               <th className="cmp-sticky">מוצר</th>
               <th>קטגוריה</th>
-              <th>מלאי שלי</th>
+              <th>מלאי בחנות</th>
               <th className="n">עלות ספק</th>
               <th className="n">עלות כולל מע״מ</th>
               <th className="n">המחיר שלי</th>
@@ -660,7 +656,7 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
         </div>
 
         <div className="cmp-facts">
-          <Fact label="מלאי שלי" value={row.available > 0 ? `במלאי · ${row.available} יח׳` : row.physical > 0 ? `כולו שמור להזמנות · ${row.physical} יח׳` : row.available < 0 ? `חסר ${-row.available} יח׳` : 'אין במלאי'} strong={row.available > 0} warn={row.physical <= 0} />
+          <Fact label="מלאי בחנות" value={siteStock(row).label + (row.site_qty > 0 ? ` · ${row.site_qty} יח׳` : '')} strong={row.site_stock === 'instock'} warn={row.site_stock === 'outofstock'} />
           <Fact label="המחיר שלי" value={row.price > 0 ? ils(row.price) : '—'} strong />
           <Fact label="עלות ספק" value={hasCost(row) ? ils(row.cost) : 'עלות חסרה'} warn={!hasCost(row)} />
           <Fact label="עלות כולל מע״מ" value={hasCost(row) ? ils(row.cost_with_vat) : '—'} />
