@@ -794,7 +794,7 @@ function LatestPrices({ row, stores }) {
       {priced.length === 0 ? <div className="cmp-empty">אין עדיין מחיר שנסרק אצל אף מתחרה.</div> : (
         <div className="table-wrap cmp-hist cmp-latest">
           <table className="data-table">
-            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי">הרווח שלו (בעלות שלי)</th><th>נבדק</th><th>התאמה</th></tr></thead>
+            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי">הרווח שלו (בעלות שלי)</th><th title="כמה רווח ליחידה ארוויח או אפסיד אם אשנה את המחיר שלי למחיר של המתחרה (ללא מע״מ)">אם אשווה למחיר שלו</th><th>נבדק</th><th>התאמה</th></tr></thead>
             <tbody>
               {priced.map(({ store, offer: o }) => {
                 const g = isFinal(o) ? gap(o, row.price) : null
@@ -809,6 +809,12 @@ function LatestPrices({ row, stores }) {
                         <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
                       </span>
                     ) : <span className="cmp-sub">חסרה עלות</span>}</td>
+                    <td>{c && mine ? (() => {
+                      const d = Math.round((c.profit - mine.profit) * 100) / 100
+                      return <span className={d < 0 ? 'neg' : d > 0 ? 'pos' : ''} title={`הרווח שלי ליחידה: היום ${ils(mine.profit)}, במחיר שלו ${ils(c.profit)}`}>
+                        <b dir="ltr">{d === 0 ? 'ללא שינוי' : signed(d)}</b>
+                      </span>
+                    })() : '—'}</td>
                     <td>{o.checked_at ? <span dir="ltr">{formatDateTime(o.checked_at)}</span> : '—'}</td>
                     <td><ReviewBadge o={o} /></td>
                   </tr>
