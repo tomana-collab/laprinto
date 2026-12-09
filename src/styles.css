@@ -1002,3 +1002,4 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .period-bar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
 .period-bar select{ min-width:170px; font-weight:700; }
 .period-bar label{ display:flex; gap:6px; align-items:center; font-size:13px; }
+.engrave-badge{ display:inline-block; margin-inline-start:6px; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:600; background:#f3e8ff; color:#6b21a8; white-space:nowrap; vertical-align:middle; }

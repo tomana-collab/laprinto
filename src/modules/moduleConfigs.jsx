@@ -212,7 +212,7 @@ export const MODULES = {
           <span>{row.name}</span>
         </div>
       ) },
-      { key: 'sku', label: 'מק"ט', render: row => row.sku || '—' },
+      { key: 'sku', label: 'מק"ט', render: row => <>{row.sku || '—'}{row.engraving_enabled && <span className="engrave-badge" title="חריטה אישית מופעלת למוצר באתר">✍ חריטה</span>}</> },
       { key: 'in_stock', label: 'במלאי', sortValue: (row, extra) => inStockOf(row, extra), render: (row, nav, extra, ui) => { const n = inStockOf(row, extra); return n > 0 ? <StockOutButton product={{ product_id: row.id, name: row.name, sku: row.sku || '', stock: n }} onSaved={ui?.reload} /> : n < 0 ? <span className="neg" title="נמכר יותר ממה שנקלט">{n}</span> : '—' } },
       { key: 'subcategory', label: 'תת-קטגוריה', render: row => row.subcategory || '—' },
       { key: 'supplier', label: 'ספק', render: row => row.suppliers?.name || '—', sortValue: row => row.suppliers?.name || null },

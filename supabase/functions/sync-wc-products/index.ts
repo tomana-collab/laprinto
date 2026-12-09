@@ -149,6 +149,9 @@ function mainImage(wc: any, parent: any | null): string | null {
 
 const plainText = (html: unknown) => decode(String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ')).trim()
 const hasDims = (d: any) => !!d && [d.length, d.width, d.height].some(v => v !== '' && v != null)
+// חריטה אישית מופעלת למוצר באתר (תוסף personalization-addon): meta _tomana_personalization_enabled = 'yes'.
+// בוריאציה הערך נקבע במוצר האב
+const engravingEnabled = (p: any) => (p?.meta_data || []).some((m: any) => m?.key === '_tomana_personalization_enabled' && String(m.value) === 'yes')
 
 type Stats = { total: number; inserted: number; updated: number; errors: string[] }
 
@@ -225,6 +228,7 @@ async function syncProducts(admin: ReturnType<typeof createClient>): Promise<Sta
       attributes: (wc.attributes || []).map((a: any) => ({ name: decode(String(a.name || '')), value: a.option != null ? decode(String(a.option)) : (a.options || []).map((o: any) => decode(String(o))) })),
       dimensions: hasDims(wc.dimensions) ? wc.dimensions : (hasDims(parent?.dimensions) ? parent.dimensions : null),
       weight: String(wc.weight || parent?.weight || ''),
+      engraving_enabled: engravingEnabled(parent || wc),
       stock_status: wc.stock_status || null,
       stock_quantity: num(wc.stock_quantity),
       wc_type: parent ? 'variation' : String(wc.type || ''),
