@@ -9,6 +9,7 @@ import { groupOrders, engravingText, variationText } from '../lib/orders'
 import ProductStock from '../components/ProductStock'
 import ReadyButton from '../components/ReadyButton'
 import OrderLog from '../components/OrderLog'
+import LineCostPicker from '../components/LineCostPicker'
 import { isCountedOrder, ORDER_STATUS_LABELS, FINANCE_START, formatDate, formatDateDots } from '../lib/format'
 import { useNav } from '../contexts/NavContext'
 import { useLiveReload } from '../lib/useLive'
@@ -720,7 +721,8 @@ function OrderLines({ order, onChanged }) {
                 <td>₪{Math.round(storedBefore(l) / (Number(l.quantity) || 1) * 100) / 100}</td>
                 <td>{Number(l.discount_amount) > 0 ? <span className="neg">−₪{l.discount_amount}</span> : '—'}</td>
                 <td>{old(c.sale, o.sale, `₪${o.sale}`) || `₪${c.sale}`}</td>
-                <td>{old(c.cost, o.cost, o.cost === null ? '—' : `₪${o.cost}`) || (c.cost === null ? <span title="המוצר לא מקושר או שלא הוזנה לו עלות">—</span> : `₪${c.cost}`)}</td>
+                <td>{old(c.cost, o.cost, o.cost === null ? '—' : `₪${o.cost}`) || (c.cost === null ? <span title="המוצר לא מקושר או שלא הוזנה לו עלות">—</span> : `₪${c.cost}`)}
+                  {!l.not_supplied && !replaced.has(l.id) && !give && <LineCostPicker line={l} onChanged={onChanged} />}</td>
                 <td>{replaced.has(l.id) || give
                   ? <span className="ns-val" title={tip}>{oProfit === null ? '—' : `₪${oProfit}`}</span>
                   : c.cost === null ? '—' : <span className={c.saleNoVat - c.cost >= 0 ? 'pos' : 'neg'}>₪{Math.round((c.saleNoVat - c.cost) * 100) / 100}</span>}</td>

@@ -994,3 +994,4 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .status-chip.on{ background:var(--violet); color:#fff; border-color:var(--violet); }
 .status-chip.warn{ border-color:var(--coral); }
 .data-table input.ship-date-input{ font-size:12px; padding:2px 4px; border-radius:6px; max-width:130px; }
+.cost-pick{ margin-top:4px; font-size:12px; } .cost-pick select{ max-width:260px; font-size:12px; margin-top:4px; }
