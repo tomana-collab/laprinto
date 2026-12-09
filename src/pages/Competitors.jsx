@@ -106,6 +106,9 @@ const SITE_STOCK = {
   outofstock: { label: 'אזל בחנות', cls: 'sup-out_of_stock', rank: 3 },
 }
 const siteStock = r => SITE_STOCK[r.site_stock] || { label: 'לא ידוע', cls: '', rank: 2 }
+// המוצר מוגדר באתר עם חריטה אישית (מסונכרן מ-WooCommerce, products.engraving_enabled)
+const EngraveBadge = () => <span className="engrave-badge" title="חריטה אישית מופעלת למוצר באתר">✍ חריטה</span>
+
 function StockBadge({ row }) {
   const x = siteStock(row)
   return <span className={`sup-stock ${x.cls}`} title="המלאי באתר, לפי הסנכרון האחרון מ-WooCommerce">{x.label}{row.site_qty > 0 ? ` · ${row.site_qty}` : ''}</span>
@@ -120,6 +123,8 @@ const STATE_LABELS = {
   scan_failed: 'סריקת מחיר נכשלה',
   in_stock: 'במלאי בחנות',
   no_stock: 'לא במלאי בחנות',
+  engraving: 'עם חריטה באתר',
+  no_engraving: 'בלי חריטה באתר',
 }
 const STATE_TESTS = {
   none: r => r.offers.length === 0,
@@ -130,6 +135,8 @@ const STATE_TESTS = {
   scan_failed: r => r.offers.some(o => o.review_status === 'approved' && o.last_scan && o.last_scan !== 'success'),
   in_stock: r => r.site_stock === 'instock',
   no_stock: r => r.site_stock !== 'instock',
+  engraving: r => r.engraving,
+  no_engraving: r => !r.engraving,
 }
 
 // הגדרות היקף השוואת המחירים: אילו קטגוריות נכללות. קטגוריה מוחרגת = מוצר שהקטגוריה הראשית, תת הקטגוריה
@@ -235,7 +242,7 @@ function ComparisonView({ onChanged }) {
     const [m, s, p, pr, sa, sc] = await Promise.all([
       supabase.from('v_competitor_matrix').select('*'),
       supabase.from('competitor_stores').select('id, name, domain, enabled, priority').order('priority'),
-      supabase.from('products').select('id, cost, supplier_discount_percent, cost_with_vat, extra_expenses, price, profit, margin_percent, wc_product_id, wc_parent_id, supplier_url, image_url, status, stock_status, stock_quantity, wc_removed_at'),
+      supabase.from('products').select('id, cost, supplier_discount_percent, cost_with_vat, extra_expenses, price, profit, margin_percent, wc_product_id, wc_parent_id, supplier_url, image_url, status, stock_status, stock_quantity, engraving_enabled, wc_removed_at'),
       // מוצרים שממתינים למחקר מתחרים, והניסיון האחרון של סריקת מחיר לכל התאמה (לסינון "סריקה נכשלה")
       supabase.from('v_products_pending_research').select('id'),
       supabase.from('competitor_scan_attempts').select('offer_id, result, attempted_at').order('attempted_at', { ascending: false }).limit(1000),
@@ -267,7 +274,7 @@ function ComparisonView({ onChanged }) {
           extra_expenses: num(pr.extra_expenses), supplier_discount_percent: num(pr.supplier_discount_percent), price: num(pr.price ?? r.my_price),
           profit: num(pr.profit ?? r.calculated_profit), margin: num(pr.margin_percent ?? r.calculated_margin_percent),
           offers: [], rejected: [], research: pendingResearch.has(r.product_id),
-          site_stock: pr.stock_status || null, site_qty: num(pr.stock_quantity),
+          site_stock: pr.stock_status || null, site_qty: num(pr.stock_quantity), engraving: !!pr.engraving_enabled,
         }
         byProduct.set(r.product_id, row)
       }
@@ -477,7 +484,7 @@ function ComparisonView({ onChanged }) {
                         <ProductThumb src={r.image} />
                         <div>
                           <div className="cmp-name">{r.name}</div>
-                          <div className="cmp-sku">{r.sku || 'ללא מק״ט'}{r.category ? <span className="cmp-sub"> · {r.subcategory || r.category}</span> : null}</div>
+                          <div className="cmp-sku">{r.sku || 'ללא מק״ט'}{r.engraving && <EngraveBadge />}{r.category ? <span className="cmp-sub"> · {r.subcategory || r.category}</span> : null}</div>
                         </div>
                       </div>
                     </td>
@@ -656,7 +663,7 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
             <ProductThumb src={row.image} />
             <div>
             <h2>{row.name}</h2>
-            <div className="cmp-sub"><span className="cmp-sku">{row.sku || 'ללא מק״ט'}</span> · {[row.category, row.subcategory].filter(Boolean).join(' / ') || 'ללא קטגוריה'}</div>
+            <div className="cmp-sub"><span className="cmp-sku">{row.sku || 'ללא מק״ט'}</span>{row.engraving && <EngraveBadge />} · {[row.category, row.subcategory].filter(Boolean).join(' / ') || 'ללא קטגוריה'}</div>
             <div style={{ marginTop: 6 }}><StockBadge row={row} /></div>
             </div>
           </div>
