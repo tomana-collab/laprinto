@@ -667,6 +667,9 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
         </div>
         {!hasCost(row) && <p className="cmp-note">לא הוזנה עלות רכישה למוצר, ולכן לא מוצג רווח. אפשר להזין עלות בכרטיס המוצר.</p>}
 
+        <h3>מחיר אחרון אצל כל מתחרה</h3>
+        <LatestPrices row={row} stores={stores} />
+
         <div className="cmp-h3-row">
           <h3>הצעות אצל מתחרים {pendingCount > 0 && <span className="cmp-tab-count">{pendingCount} ממתינים</span>}</h3>
           {!adding && <button className="btn-add btn-outline" onClick={() => setAdding(true)}>+ הוספת קישור למתחרה</button>}
@@ -730,9 +733,6 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
             })}
           </div>
         )}
-
-        <h3>מחיר אחרון אצל כל מתחרה</h3>
-        <LatestPrices row={row} stores={stores} />
 
         <details className="cmp-history">
           <summary>
