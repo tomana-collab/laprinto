@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import { useNav } from '../contexts/NavContext'
 import { useAuth } from '../contexts/AuthContext'
 import { formatDateTime } from '../lib/format'
+import { calcProduct } from '../lib/pricing'
 
 // השוואת מתחרים. הנתונים (חנויות, התאמות, בדיקות מחיר) נכתבים למסד מבחוץ;
 // לשונית ההשוואה רק קוראת (v_competitor_matrix + competitor_stores + competitor_price_checks),
@@ -232,7 +233,7 @@ function ComparisonView({ onChanged }) {
     const [m, s, p, pr, sa, sc] = await Promise.all([
       supabase.from('v_competitor_matrix').select('*'),
       supabase.from('competitor_stores').select('id, name, domain, enabled, priority').order('priority'),
-      supabase.from('products').select('id, cost, cost_with_vat, extra_expenses, price, profit, margin_percent, wc_product_id, wc_parent_id, supplier_url, image_url, status, stock_status, stock_quantity, wc_removed_at'),
+      supabase.from('products').select('id, cost, supplier_discount_percent, cost_with_vat, extra_expenses, price, profit, margin_percent, wc_product_id, wc_parent_id, supplier_url, image_url, status, stock_status, stock_quantity, wc_removed_at'),
       // מוצרים שממתינים למחקר מתחרים, והניסיון האחרון של סריקת מחיר לכל התאמה (לסינון "סריקה נכשלה")
       supabase.from('v_products_pending_research').select('id'),
       supabase.from('competitor_scan_attempts').select('offer_id, result, attempted_at').order('attempted_at', { ascending: false }).limit(1000),
@@ -261,7 +262,7 @@ function ComparisonView({ onChanged }) {
           id: r.product_id, name: r.product_name, sku: r.sku, category: r.category || '', subcategory: r.subcategory || '',
           url: r.product_url, wc_product_id: r.wc_product_id ?? pr.wc_product_id, image: pr.image_url || null,
           cost: num(pr.cost ?? r.supplier_cost), cost_with_vat: num(pr.cost_with_vat ?? r.cost_with_vat),
-          extra_expenses: num(pr.extra_expenses), price: num(pr.price ?? r.my_price),
+          extra_expenses: num(pr.extra_expenses), supplier_discount_percent: num(pr.supplier_discount_percent), price: num(pr.price ?? r.my_price),
           profit: num(pr.profit ?? r.calculated_profit), margin: num(pr.margin_percent ?? r.calculated_margin_percent),
           offers: [], rejected: [], research: pendingResearch.has(r.product_id),
           site_stock: pr.stock_status || null, site_qty: num(pr.stock_quantity),
@@ -769,8 +770,10 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore }) {
   )
 }
 
-// כל מתחרה פעם אחת עם המחיר האחרון שלו (בלי היסטוריה). חנות פעילה בלי הצעה / בלי מחיר = "לא ידוע".
+// כל מתחרה פעם אחת עם המחיר האחרון שלו (בלי היסטוריה). בטבלה הראשית רק מתחרים שיש להם מחיר;
+// חנויות פעילות בלי הצעה או בלי מחיר מוצגות בנפרד, בקבוצה מקופלת "מתחרים ללא השוואה".
 // כשיש לחנות כמה הצעות למוצר: עדיפות למאושרת, ואז לזו שנבדקה אחרונה.
+// "הרווח שלי במחיר שלו" = אותה נוסחת רווח של המוצר (ללא מע״מ), כאילו המחיר שלי היה המחיר של המתחרה
 function LatestPrices({ row, stores }) {
   const best = new Map()
   const rank = o => (o.review_status === 'approved' ? 2 : 1) * 1e13 + (o.checked_at ? new Date(o.checked_at).getTime() : 0)
@@ -780,30 +783,65 @@ function LatestPrices({ row, stores }) {
   }
   const list = stores.map(s => ({ store: s, offer: best.get(s.id) || null }))
   for (const [id, o] of best) if (!stores.some(s => s.id === id)) list.push({ store: { id, name: o.store_name }, offer: o })
-  list.sort((a, b) => (a.offer?.price ?? Infinity) - (b.offer?.price ?? Infinity) || (a.store.name || '').localeCompare(b.store.name || '', 'he'))
+  const priced = list.filter(x => x.offer?.price != null).sort((a, b) => a.offer.price - b.offer.price)
+  const rest = list.filter(x => x.offer?.price == null).sort((a, b) => (a.store.name || '').localeCompare(b.store.name || '', 'he'))
+  const withCost = hasCost(row)
+  const profitAt = price => calcProduct({ cost: row.cost, supplier_discount_percent: row.supplier_discount_percent, extra_expenses: row.extra_expenses, price })
+  const mine = withCost && row.price > 0 ? profitAt(row.price) : null
   if (!list.length) return <div className="cmp-empty">אין מתחרים במעקב.</div>
   return (
-    <div className="table-wrap cmp-hist cmp-latest">
-      <table className="data-table">
-        <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th>נבדק</th><th>התאמה</th></tr></thead>
-        <tbody>
-          {list.map(({ store, offer: o }) => {
-            const g = o && isFinal(o) ? gap(o, row.price) : null
-            return (
-              <tr key={store.id}>
-                <td><b>{store.name}</b></td>
-                <td>{o?.price != null
-                  ? <>{o.url ? <a href={o.url} target="_blank" rel="noopener noreferrer">{ils(o.price)}</a> : ils(o.price)}{o.collection_method === 'manual' && <span className="cmp-offer-manual"> ✎</span>}</>
-                  : <span className="cmp-dash">לא ידוע</span>}</td>
-                <td>{g ? <span className={g.diff < 0 ? 'neg' : g.diff > 0 ? 'pos' : ''}><GapText g={g} /></span> : '—'}</td>
-                <td>{o?.checked_at ? <span dir="ltr">{formatDateTime(o.checked_at)}</span> : '—'}</td>
-                <td>{o ? <ReviewBadge o={o} /> : <span className="cmp-sub">אין התאמה</span>}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+    <>
+      {priced.length === 0 ? <div className="cmp-empty">אין עדיין מחיר שנסרק אצל אף מתחרה.</div> : (
+        <div className="table-wrap cmp-hist cmp-latest">
+          <table className="data-table">
+            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="הרווח שלי (ללא מע״מ) אם הייתי מוכר במחיר של המתחרה">הרווח שלי במחיר שלו</th><th>נבדק</th><th>התאמה</th></tr></thead>
+            <tbody>
+              {priced.map(({ store, offer: o }) => {
+                const g = isFinal(o) ? gap(o, row.price) : null
+                const c = withCost ? profitAt(o.price) : null
+                return (
+                  <tr key={store.id}>
+                    <td><b>{store.name}</b></td>
+                    <td>{o.url ? <a href={o.url} target="_blank" rel="noopener noreferrer">{ils(o.price)}</a> : ils(o.price)}{o.collection_method === 'manual' && <span className="cmp-offer-manual"> ✎</span>}</td>
+                    <td>{g ? <span className={g.diff < 0 ? 'neg' : g.diff > 0 ? 'pos' : ''}><GapText g={g} /></span> : '—'}</td>
+                    <td>{c ? (
+                      <span title={`מחיר ${ils(o.price)} ללא מע״מ ${ils(c.priceNoVat)} − קנייה ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · אצלי היום: ${ils(mine.profit)}` : ''}`}>
+                        <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
+                      </span>
+                    ) : <span className="cmp-sub">חסרה עלות</span>}</td>
+                    <td>{o.checked_at ? <span dir="ltr">{formatDateTime(o.checked_at)}</span> : '—'}</td>
+                    <td><ReviewBadge o={o} /></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {mine && <div className="cmp-sub" style={{ marginTop: 6 }}>הרווח שלי היום, במחיר {ils(row.price)}: <b>{ils(mine.profit)}</b> ({pct(mine.margin)}). כל הרווחים ללא מע״מ, לפני משלוח.</div>}
+        </div>
+      )}
+      {rest.length > 0 && (
+        <details className="cmp-history">
+          <summary>
+            <span>מתחרים ללא השוואה</span>
+            <span className="cmp-sub">{rest.length} חנויות בלי מחיר שנסרק</span>
+          </summary>
+          <div className="table-wrap cmp-hist cmp-latest">
+            <table className="data-table">
+              <thead><tr><th>מתחרה</th><th>מצב</th><th>התאמה</th></tr></thead>
+              <tbody>
+                {rest.map(({ store, offer: o }) => (
+                  <tr key={store.id}>
+                    <td><b>{store.name}</b></td>
+                    <td>{o ? <>אין מחיר עדיין{o.url && <> · <a href={o.url} target="_blank" rel="noopener noreferrer">לעמוד ↗</a></>}</> : <span className="cmp-sub">לא נמצא המוצר</span>}</td>
+                    <td>{o ? <ReviewBadge o={o} /> : <span className="cmp-sub">אין התאמה</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </>
   )
 }
 
