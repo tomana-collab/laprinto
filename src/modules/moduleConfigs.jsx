@@ -27,7 +27,20 @@ const cityOf = row => {
 }
 // מלאי של מוצר לפי חישוב "במלאי" (extra של מודול המוצרים)
 const normSku = s => String(s || '').trim().toUpperCase()
-const inStockOf = (r, extra) => !extra ? 0 : (r.sku ? extra.bySku.get(normSku(r.sku)) : extra.byId.get(r.id)) ?? 0
+const oneStock = (r, extra) => (r.sku ? extra.bySku.get(normSku(r.sku)) : extra.byId.get(r.id)) ?? 0
+// באנדל: אין לו מלאי משלו, המלאי שלו הוא המינימום של שני הרכיבים (לפי המק"ט של כל רכיב)
+const inStockOf = (r, extra) => !extra ? 0 : r.bundle_parts?.parts?.length
+  ? Math.min(...r.bundle_parts.parts.map(p => oneStock({ id: p.product_id, sku: p.sku }, extra)))
+  : oneStock(r, extra)
+// רכיבים פנימיים של באנדל (wc_type bundle_component, לא קיימים כמוצר באתר) לא מוצגים ברשימה הראשית,
+// רק בתוך החלון של הבאנדל. מחושב פעם אחת לכל טעינה של הרשימה
+const bundlePartsMemo = new WeakMap()
+const isHiddenBundlePart = (r, all) => {
+  if (r.wc_type !== 'bundle_component') return false
+  let ids = bundlePartsMemo.get(all)
+  if (!ids) { ids = new Set(all.flatMap(x => (x.bundle_parts?.parts || []).map(p => p.product_id))); bundlePartsMemo.set(all, ids) }
+  return ids.has(r.id)
+}
 // קיצור לשיטת משלוח לרשימה: איסוף עצמי / משלוח חינם / משלוח
 const shipShort = m => !m ? '' : /איסוף/.test(m) ? 'איסוף עצמי' : /חינם/.test(m) ? 'משלוח חינם' : /משלוח/.test(m) ? 'משלוח' : m
 // שיטות המשלוח באתר (כפי שהן מגיעות בסנכרון)
@@ -166,6 +179,7 @@ export const MODULES = {
     // cost_with_vat, clearing_fee, profit ו-margin_percent מחושבים אוטומטית ב-DB (generated columns)
     // ובטופס העריכה מוצג פירוט החישוב החי (src/lib/pricing.js)
     isProduct: true,
+    rowFilter: (r, i, all) => !isHiddenBundlePart(r, all),
     // חילוק הטבלה לקבוצות לפי קטגוריה (מסונכרנת מהאתר)
     groupBy: { key: 'category', empty: 'ללא קטגוריה' },
     searchField: ['name', 'sku'],
@@ -212,8 +226,8 @@ export const MODULES = {
           <span>{row.name}</span>
         </div>
       ) },
-      { key: 'sku', label: 'מק"ט', render: row => <>{row.sku || '—'}{row.engraving_enabled && <span className="engrave-badge" title="חריטה אישית מופעלת למוצר באתר">✍ חריטה</span>}</> },
-      { key: 'in_stock', label: 'במלאי', sortValue: (row, extra) => inStockOf(row, extra), render: (row, nav, extra, ui) => { const n = inStockOf(row, extra); return n > 0 ? <StockOutButton product={{ product_id: row.id, name: row.name, sku: row.sku || '', stock: n }} onSaved={ui?.reload} /> : n < 0 ? <span className="neg" title="נמכר יותר ממה שנקלט">{n}</span> : '—' } },
+      { key: 'sku', label: 'מק"ט', render: row => <>{row.sku || '—'}{row.bundle_parts?.parts?.length > 0 && <span className="bundle-badge" title={`באנדל: ${row.bundle_parts.parts.map(p => p.sku).join(' + ')}`}>🎁 באנדל</span>}{row.engraving_enabled && <span className="engrave-badge" title="חריטה אישית מופעלת למוצר באתר">✍ חריטה</span>}</> },
+      { key: 'in_stock', label: 'במלאי', sortValue: (row, extra) => inStockOf(row, extra), render: (row, nav, extra, ui) => { const n = inStockOf(row, extra); if (row.bundle_parts?.parts?.length) return n !== 0 ? <span className={n < 0 ? 'neg' : ''} title="באנדל: המלאי הנמוך מבין שני הרכיבים">{n}</span> : '—'; return n > 0 ? <StockOutButton product={{ product_id: row.id, name: row.name, sku: row.sku || '', stock: n }} onSaved={ui?.reload} /> : n < 0 ? <span className="neg" title="נמכר יותר ממה שנקלט">{n}</span> : '—' } },
       { key: 'subcategory', label: 'תת-קטגוריה', render: row => row.subcategory || '—' },
       { key: 'supplier', label: 'ספק', render: row => row.suppliers?.name || '—', sortValue: row => row.suppliers?.name || null },
       {

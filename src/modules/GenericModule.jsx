@@ -7,6 +7,7 @@ import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
 import ProductStock from '../components/ProductStock'
+import BundleModal from '../components/BundleModal'
 import ReadyButton from '../components/ReadyButton'
 import OrderLog from '../components/OrderLog'
 import LineCostPicker from '../components/LineCostPicker'
@@ -429,7 +430,10 @@ export default function GenericModule({ config, focusId = null }) {
         </table>
       </div>
 
-      {editing && (
+      {editing && config.isProduct && editing.bundle_parts?.parts?.length ? (
+        // באנדל מהאתר: חלון עם כרטיס לכל רכיב וסיכום משותף
+        <BundleModal key={editing.id} bundle={editing} onClose={() => setEditing(null)} onSaved={load} />
+      ) : editing && (
         <EditModal
           config={config}
           key={editing.id || 'new'}
@@ -541,7 +545,7 @@ function FileField({ value, onChange }) {
   )
 }
 
-function RelationField({ value, onChange, relation, placeholder = '— ללא —' }) {
+export function RelationField({ value, onChange, relation, placeholder = '— ללא —' }) {
   const [options, setOptions] = useState(null)
 
   useEffect(() => {
@@ -1096,7 +1100,7 @@ function ManualFieldsNote({ product }) {
 }
 
 // הזמנות של המוצר: מי קנה אותו. לפי המוצר המקושר בשורה או לפי המק"ט. לחיצה על הזמנה פותחת אותה
-function ProductOrders({ product }) {
+export function ProductOrders({ product }) {
   const nav = useNav()
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')

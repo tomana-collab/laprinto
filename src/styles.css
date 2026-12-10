@@ -1018,3 +1018,29 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .cmp-expand-in{ max-width:980px; }
 .cmp-expand-in .cmp-history{ margin-top:10px; }
 .cmp-expand-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+
+/* באנדל (מארז מהאתר): תגית ברשימה, וחלון עם כרטיס לכל רכיב וסיכום משותף */
+.bundle-badge{ display:inline-block; margin-inline-start:6px; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; background:#FFF1DC; color:#9A5B00; border:1px solid #F2D3A3; white-space:nowrap; vertical-align:middle; }
+.bnd-modal h2 .bundle-badge{ font-size:12px; }
+.bnd-head{ display:grid; grid-template-columns:repeat(4, auto); gap:10px 22px; align-items:end; background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+.bnd-head span{ display:block; font-size:12px; color:var(--ink-soft); }
+.bnd-head b{ font-size:16px; }
+.bnd-links{ display:flex; gap:12px; flex-wrap:wrap; font-weight:700; font-size:13px; }
+.bnd-cards{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.bnd-card{ border:1.5px solid var(--line); border-radius:16px; padding:14px; background:var(--paper); min-width:0; }
+.bnd-card-title{ display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; margin-bottom:12px; }
+.bnd-card-title b{ font-size:15px; }
+.bnd-num{ font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:#FFF1DC; color:#9A5B00; }
+.bnd-calc{ border-top:1px dashed var(--line); padding-top:8px; }
+.bnd-calc hr, .bnd-total hr{ border:0; border-top:1px solid var(--line); margin:6px 0; }
+.bnd-line{ display:flex; justify-content:space-between; gap:10px; padding:3px 0; font-size:13.5px; }
+.bnd-line b{ font-family:'JetBrains Mono',monospace; white-space:nowrap; }
+.bnd-total{ display:block; margin:14px 0; }
+.bnd-total .bnd-total-title{ display:block; font-family:inherit; font-size:15px; margin-bottom:6px; }
+.bnd-total .bnd-line b{ font-size:14px; }
+@media (max-width:760px){
+  .bnd-cards{ grid-template-columns:1fr; }
+  .bnd-head{ grid-template-columns:1fr 1fr; }
+  .bnd-links{ grid-column:1 / -1; }
+}
+.bnd-total .bnd-line span{ font-size:13.5px; color:var(--ink); }

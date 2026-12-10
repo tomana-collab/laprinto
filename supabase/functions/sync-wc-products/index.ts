@@ -155,18 +155,127 @@ const engravingEnabled = (p: any) => (p?.meta_data || []).some((m: any) => m?.ke
 
 type Stats = { total: number; inserted: number; updated: number; errors: string[] }
 
+
+// Versioned components are private in WordPress. Only an opaque reference travels on WC items.
+const refOf = (x:any):string => String((x.meta_data||[]).find((m:any)=>m.key==='_laprinto_bundle_ref')?.value || '')
+const skuKey = (s:any) => String(s||'').trim().toUpperCase()
+const cents = (n:any) => Math.round((Number(n)+Number.EPSILON)*100)
+function validateParts(v:any) {
+  const a=v?.parts
+  if(![1,2].includes(v?.v) || !Array.isArray(a) || a.length!==2 || a.some((p:any)=>
+    !Number.isSafeInteger(p.id) || p.id<0 || typeof p.name!=='string' || !p.name.trim() || !skuKey(p.sku)
+  ) || skuKey(a[0].sku)===skuKey(a[1].sku))
+    throw new Error('נתוני רכיבי הבאנדל לא תקינים')
+  return a.map(({id,name,sku}:any)=>({id,name,sku}))
+}
+async function getPairs(objects:any[]) {
+  const refs=[...new Set(objects.map(refOf).filter(Boolean))]
+  const found=new Map<string,any>()
+  for(let i=0;i<refs.length;i+=32) {
+    const ids=refs.slice(i,i+32).filter(k=>/^[0-9a-f]{40}$/.test(k))
+    if(!ids.length)continue
+    const res=await fetch(WC_SITE_URL+'/wp-json/wc/v3/laprinto-bundles?refs='+ids.join(','),{
+      headers:{Authorization:'Basic '+btoa(WC_KEY+':'+WC_SECRET)},redirect:'error'})
+    if(!res.ok)throw new Error('קריאת רכיבי הבאנדל נכשלה ('+res.status+')')
+    const data=await res.json()
+    if(data?.version!==1) throw new Error('גרסת הבאנדל אינה נתמכת')
+    for(const k of ids)if(data.items?.[k])found.set(k,data.items[k])
+  }
+  return found
+}
+const catalogFields='id,name,sku,wc_product_id,wc_removed_at,cost,price,notes,created_by,manual_fields,bundle_parts,supplier_discount_percent,supplier_id'
+async function pairCatalog(admin:any) {
+  const list:any[]=[]
+  for(let i=0;;i+=500) {
+    const {data,error}=await admin.from('products').select(catalogFields).order('id').range(i,i+499)
+    if(error) throw new Error(error.message)
+    list.push(...data)
+    if(data.length<500)return list
+  }
+}
+async function linkParts(admin:any,catalog:any[],parts:any[],parentId:number) {
+  const linked:any[]=[]
+  for(const p of parts) {
+    if(p.id && Number(p.id)===Number(parentId))throw new Error('קישור עצמי בבאנדל')
+    const matches=catalog.filter(x=>p.id ? Number(x.wc_product_id)===p.id : skuKey(x.sku)===skuKey(p.sku))
+    if(matches.length>1)throw new Error('מספר התאמות למק״ט '+p.sku)
+    let item=matches[0]
+    if(!item) {
+      // Order-only runs can precede the first full catalogue sync.
+      const {data,error}=await admin.from('products').insert({
+        name:p.name,sku:p.sku,wc_product_id:p.id||null,
+        status:p.id?'פעיל':'לא פעיל',created_by:'Laprinto Bundle',wc_type:p.id?null:'bundle_component'
+      }).select(catalogFields).single()
+      if(error)throw new Error(error.message)
+      item=data
+      catalog.push(item)
+    }
+    if(Number(item.wc_product_id)===Number(parentId) || item.bundle_parts?.parts)throw new Error('קישור באנדל בתוך באנדל')
+    linked.push({...p,product_id:item.id})
+  }
+  if(linked[0].product_id===linked[1].product_id)throw new Error('שני הרכיבים משויכים לאותו מוצר')
+  return linked
+}
+async function syncPairCatalog(admin:any,items:any[],errors:string[]) {
+  const catalog=await pairCatalog(admin)
+  let defs:Map<string,any>
+  try{defs=await getPairs(items.map(({wc})=>wc))}catch(e){errors.push((e as Error).message);return}
+  for(const {wc} of items){
+    const ref=refOf(wc)
+    const parent=catalog.find(p=>Number(p.wc_product_id)===Number(wc.id))
+    if(!ref && !parent?.bundle_parts)continue
+    try{
+      if(!parent)throw new Error('מוצר הבאנדל חסר בקטלוג')
+      const old=parent.bundle_parts
+      if(!ref) {
+        const patch:any={bundle_parts:null}
+        if(old.summary && parent.notes===old.summary)patch.notes=''
+        const {error}=await admin.from('products').update(patch).eq('id',parent.id)
+        if(error)throw new Error(error.message)
+        continue
+      }
+      const parts=await linkParts(admin,catalog,validateParts(defs.get(ref)),wc.id)
+      const summary='רכיבי הבאנדל · מחיר המכירה הוא למארז כולו\n'+parts.map(p=>p.sku+' | '+p.name).join('\n')
+      const patch:any={bundle_parts:{ref,parts,summary}}
+      if((!old && !parent.notes) || (old?.summary && parent.notes===old.summary))patch.notes=summary
+      const {error}=await admin.from('products').update(patch).eq('id',parent.id)
+      if(error)throw new Error(error.message)
+      parent.bundle_parts=patch.bundle_parts
+    }catch(e){errors.push('באנדל '+wc.id+': '+(e as Error).message)}
+  }
+}
+function splitPair(base:any,li:any,parts:any[]) {
+  const line=Number(li.id),q=Number(li.quantity)
+  if(!Number.isSafeInteger(line)||line<=0||!Number.isSafeInteger(q)||q<=0)throw new Error('מזהה שורה או כמות לא תקינים')
+  // Allocate cents to the two CRM rows for SUM(price * quantity) only. Never assign component list prices.
+  const total=cents(Number(li.total)+Number(li.total_tax||0))
+  const full=Math.max(total,cents(Number(li.subtotal??li.total)+Number(li.subtotal_tax??li.total_tax??0)))
+  if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(full))throw new Error('סכום שורת באנדל לא תקין')
+  const first=Math.ceil(total/2),disc=Math.ceil((full-total)/2)
+  return parts.map((p:any,i:number)=>{
+    const amount=i?total-first:first
+    return {...base,wc_line_item_id:i?-line:line,product_id:p.product_id,sku:p.sku,
+      product_name:p.name+' · באנדל '+base.product_name,
+      price:amount/(100*q),discount_amount:(i?full-total-disc:disc)/100,
+      // orders_set_cost_at_sale resolves the CRM cost by product_id. Never overwrite a previous snapshot.
+      bundle_part:{ref:refOf(li),line_id:line,parent_wc_id:li.product_id,parent_name:base.product_name,
+        position:i+1,bundle_total:total/100,allocation:"equal",line_total:amount/100},
+      ...(i?{personalization:'',engraving:'',has_engraving:false}:{})}
+  })
+}
+
 async function syncProducts(admin: ReturnType<typeof createClient>): Promise<Stats> {
   const wcProducts = await fetchAllWcProducts()
   const catMap = await fetchAllWcCategories()
 
-  const { data: existing, error: existingErr } = await admin.from('products').select('id, name, wc_product_id, wc_removed_at, cost, supplier_id, supplier_url, supplier_discount_percent, extra_expenses, manual_fields')
+  const { data: existing, error: existingErr } = await admin.from('products').select('id, name, wc_product_id, wc_removed_at, created_by, sku, bundle_parts, cost, supplier_id, supplier_url, supplier_discount_percent, extra_expenses, manual_fields')
   if (existingErr) throw new Error(existingErr.message)
 
   const byWcId = new Map<number, any>()
   const unlinkedByName = new Map<string, any>()
   for (const p of existing || []) {
     if (p.wc_product_id) byWcId.set(Number(p.wc_product_id), p)
-    else unlinkedByName.set(p.name.trim().toLowerCase(), p)
+    else if(p.created_by!=="Laprinto Bundle") unlinkedByName.set(p.name.trim().toLowerCase(), p)
   }
 
   const now = new Date().toISOString()
@@ -247,28 +356,45 @@ async function syncProducts(admin: ReturnType<typeof createClient>): Promise<Sta
     else {
       // וריאציה חדשה יורשת עלות/ספק מהמוצר הראשי אם כבר הוזנו שם
       const pr = parent ? byWcId.get(parent.id) : null
-      const inherit = pr && Number(pr.cost) > 0
-        ? { cost: pr.cost, supplier_id: pr.supplier_id, supplier_url: pr.supplier_url, supplier_discount_percent: pr.supplier_discount_percent, extra_expenses: pr.extra_expenses }
-        : {}
-      toInsert.push({ ...siteData, ...inherit, created_by: 'WooCommerce Sync' })
+      // Keep all new rows uniform. Missing keys in a mixed bulk insert can become NULL.
+      const source = pr && Number(pr.cost) > 0 ? pr : null
+      toInsert.push({
+        ...siteData,
+        cost: source?.cost ?? 0,
+        supplier_id: source?.supplier_id ?? null,
+        supplier_url: source?.supplier_url ?? '',
+        supplier_discount_percent: source?.supplier_discount_percent ?? 0,
+        extra_expenses: source?.extra_expenses ?? 0,
+        created_by: 'WooCommerce Sync',
+      })
     }
   }
 
   let inserted = 0
   let updated = 0
 
-  if (toInsert.length) {
-    const { error } = await admin.from('products').insert(toInsert)
-    if (error) errors.push(`הוספה: ${error.message}`)
-    else inserted = toInsert.length
+  // Split rejected data batches only. Never replay an ambiguous network failure.
+  const insertProducts = async (batch: any[]): Promise<void> => {
+    if (!batch.length) return
+    const { error } = await admin.from('products').insert(batch, { defaultToNull: false })
+    if (!error) { inserted += batch.length; return }
+    if (batch.length > 1 && /^(22|23)/.test(error.code || '')) {
+      const mid = Math.floor(batch.length / 2)
+      await insertProducts(batch.slice(0, mid))
+      await insertProducts(batch.slice(mid))
+      return
+    }
+    const key = batch.length === 1 ? (batch[0].sku || batch[0].wc_product_id) : batch.length+' מוצרים'
+    errors.push('הוספה ('+key+'): '+error.message)
   }
+  await insertProducts(toInsert)
 
   for (let i = 0; i < toUpdate.length; i += 20) {
     const chunk = toUpdate.slice(i, i + 20)
     const results = await Promise.all(chunk.map(u => admin.from('products').update(u.data).eq('id', u.id)))
     results.forEach((r, idx) => {
       if (r.error) errors.push(`${chunk[idx].data.name || chunk[idx].id}: ${r.error.message}`)
-      else updated++
+      else if (chunk[idx].data.wc_product_id != null) updated++ // exclude image-only parent refreshes
     })
   }
 
@@ -281,6 +407,7 @@ async function syncProducts(admin: ReturnType<typeof createClient>): Promise<Sta
     }
   }
 
+  if(items.some(({wc})=>refOf(wc)) || existing?.some((p:any)=>p.bundle_parts))await syncPairCatalog(admin,items,errors)
   return { total: items.length, inserted, updated, errors }
 }
 
@@ -375,12 +502,33 @@ async function syncOrders(admin: ReturnType<typeof createClient>): Promise<Stats
     }
   }
 
+  // Real WC ids are positive. Reserve -id for the second component.
+  // Fetch both halves before writing, preserving manual changes and historic costs.
+  const pairErrors:string[]=[]
+  const pairLines=wcOrders.filter((o:any)=>KEEP.includes(o.status)).flatMap((o:any)=>o.line_items||[]).filter(refOf)
+  let defs=new Map<string,any>(), catalog:any[]=[]
+  const pairedRows:any[]=[]
+  const priorPairs=new Map<number,any>()
+  const {data:prior,error:priorError}=await admin.from('orders').select('wc_order_id,wc_line_item_id,bundle_part').not('bundle_part','is',null)
+  if(priorError)throw new Error(priorError.message)
+  for(const prev of prior||[])priorPairs.set(Math.abs(Number(prev.wc_line_item_id)),prev.bundle_part)
+  const activeOrders=new Map<number,Set<number>>()
+  for(const o of wcOrders)if(KEEP.includes(o.status) && Array.isArray(o.line_items))activeOrders.set(Number(o.id),new Set(o.line_items.map((l:any)=>Number(l.id))))
+  const gone=(prior||[]).filter((p:any)=>activeOrders.get(Number(p.wc_order_id))?.has(Math.abs(Number(p.wc_line_item_id)))===false)
+  if(gone.length){
+    const {error}=await admin.from('orders').update({wc_status:'cancelled'}).in('wc_line_item_id',gone.map((p:any)=>p.wc_line_item_id))
+    if(error)pairErrors.push(error.message)
+  }
+  if(pairLines.length){
+    try{[defs,catalog]=await Promise.all([getPairs(pairLines),pairCatalog(admin)])}
+    catch(e){pairErrors.push((e as Error).message)}
+  }
   const rows: any[] = []
   for (const o of wcOrders) {
     if (!KEEP.includes(o.status)) continue
     for (const li of o.line_items || []) {
       const qty = Number(li.quantity) || 1
-      rows.push({
+      const base={
         wc_order_id: o.id,
         wc_line_item_id: li.id,
         order_number: String(o.number ?? o.id),
@@ -399,7 +547,18 @@ async function syncOrders(admin: ReturnType<typeof createClient>): Promise<Stats
           ((Number(li.subtotal || li.total) + Number(li.subtotal_tax || li.total_tax || 0))
             - (Number(li.total) + Number(li.total_tax || 0))) * 100) / 100),
         created_by: 'WooCommerce Sync',
-      })
+      }
+      const ref=refOf(li)
+      const before=priorPairs.get(Number(li.id))
+      if(before && ref!==before.ref){
+        pairErrors.push('שינוי לא צפוי ברכיבי שורת הזמנה '+li.id)
+        continue
+      }
+      if(!ref){rows.push(base);continue}
+      try{
+        const parts=await linkParts(admin,catalog,validateParts(defs.get(ref)),li.product_id)
+        pairedRows.push(splitPair(base,li,parts))
+      }catch(e){pairErrors.push('באנדל בהזמנה '+o.id+': '+(e as Error).message)}
     }
   }
 
@@ -428,6 +587,23 @@ async function syncOrders(admin: ReturnType<typeof createClient>): Promise<Stats
     if (error) errors.push(error.message)
   }
 
+  for(const pair of pairedRows){
+    try{
+      const {data:previous,error:readError}=await admin.from('orders').select('*').in('wc_line_item_id',pair.map((r:any)=>r.wc_line_item_id))
+      if(readError)throw new Error(readError.message)
+      for(const row of pair){
+        const old=(previous||[]).find((r:any)=>Number(r.wc_line_item_id)===row.wc_line_item_id)
+        if(!old)continue
+        if(Number(old.wc_order_id)!==Number(row.wc_order_id)||old.bundle_part?.ref!==row.bundle_part.ref)throw new Error('התנגשות במזהה שורת הזמנה')
+        if(old.handling_status==='הגיע ללקוח')row.wc_status='completed'
+        for(const key of old.manual_fields||[])if(Object.hasOwn(row,key))row[key]=old[key]
+      }
+      const {error}=await admin.from('orders').upsert(pair,{onConflict:'wc_line_item_id'})
+      if(error)throw new Error(error.message)
+      rows.push(...pair)
+    }catch(e){errors.push('באנדל בהזמנה '+pair[0].wc_order_id+': '+(e as Error).message)}
+  }
+  errors.push(...pairErrors)
   const inserted = rows.filter(r => !existingIds.has(r.wc_line_item_id)).length
   return { total: rows.length, inserted, updated: rows.length - inserted, errors }
 }
