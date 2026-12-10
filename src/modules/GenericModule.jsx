@@ -641,6 +641,32 @@ function OrderLines({ order, onChanged }) {
   const lines = order.lines || [order]
   const [engEdit, setEngEdit] = useState(null) // { id, text }
   const [replacing, setReplacing] = useState(null) // שורה שמחליפים לה את המוצר
+  // מלאי זמין לכל מוצר (product_stock.stock = פנוי אחרי כל ההזמנות הפתוחות, כולל זו). מוצר שאוחד מציג את המלאי של המוצר שאליו אוחד
+  const [stockMap, setStockMap] = useState(null) // product_id → { stock, reserved }
+  const lineIdsKey = lines.map(l => `${l.product_id}:${l.quantity}:${l.not_supplied}`).join(",")
+  useEffect(() => {
+    const ids = [...new Set(lines.map(l => l.product_id).filter(Boolean))]
+    if (!ids.length) { setStockMap(new Map()); return }
+    let alive = true
+    supabase.from('product_merges').select('from_product_id, into_product_id').in('from_product_id', ids).then(({ data: mg }) => {
+      const into = new Map((mg || []).map(x => [x.from_product_id, x.into_product_id]))
+      const target = id => into.get(id) || id
+      supabase.from('product_stock').select('product_id, stock, reserved').in('product_id', [...new Set(ids.map(target))]).then(({ data }) => {
+        if (!alive) return
+        const byId = new Map((data || []).map(x => [x.product_id, { stock: Number(x.stock) || 0, reserved: Number(x.reserved) || 0 }]))
+        setStockMap(new Map(ids.map(id => [id, byId.get(target(id)) || { stock: 0, reserved: 0 }])))
+      })
+    })
+    return () => { alive = false }
+  }, [lineIdsKey])
+  const stockCell = l => {
+    if (l.not_supplied || !l.product_id) return '—'
+    if (stockMap === null) return <span className="cmp-sub">…</span>
+    const v = stockMap.get(l.product_id)
+    if (!v) return '—'
+    return <b className={v.stock < 0 ? 'neg' : v.stock === 0 ? 'cmp-missing' : 'pos'}
+      title={v.stock < 0 ? `חסרות ${-v.stock} יחידות: הוזמן יותר ממה שיש במחסן` : `פנוי במחסן אחרי כל ההזמנות הפתוחות (כולל זו)${v.reserved ? ` · ${v.reserved} שמורות להזמנות פתוחות` : ''}`}>{v.stock}</b>
+  }
   const replaced = replacedLineIds(lines)
   const giveIds = giveawayLineIds(lines)
   // עריכת הנחת קופון לשורה (בש"ח או באחוזים). מחיר המכירה לפני ההנחה והעלות לא נערכים: הם נמשכים מההזמנה ומהמוצר.
@@ -719,6 +745,7 @@ function OrderLines({ order, onChanged }) {
                 </div></td>
                 <td>{l.sku && href ? <a href={href} target="_blank" rel="noreferrer">{l.sku}</a> : (l.sku || '—')}</td>
                 <td>{l.quantity}</td>
+                <td>{stockCell(l)}</td>
                 <td>₪{Math.round(storedBefore(l) / (Number(l.quantity) || 1) * 100) / 100}</td>
                 <td>{Number(l.discount_amount) > 0 ? <span className="neg">−₪{l.discount_amount}</span> : '—'}</td>
                 <td>{old(c.sale, o.sale, `₪${o.sale}`) || `₪${c.sale}`}</td>
@@ -739,7 +766,7 @@ function OrderLines({ order, onChanged }) {
               {lineEdit?.id === l.id && (() => {
                 const before = beforeOf(l, lineEdit), coupon = couponOf(l, lineEdit)
                 return (
-                <tr style={{ cursor: 'default' }}><td colSpan={9}>
+                <tr style={{ cursor: 'default' }}><td colSpan={10}>
                   <div className="line-edit">
                     {lineEdit.unitBefore !== undefined && <label>מחיר באתר ליחידה (₪)<input type="number" min="0" step="0.01" value={lineEdit.unitBefore} onChange={e => setLineEdit({ ...lineEdit, unitBefore: e.target.value })} /></label>}
                     <label>הנחת קופון
@@ -768,11 +795,11 @@ function OrderLines({ order, onChanged }) {
     <div className="table-wrap" style={{ margin: '12px 0' }}>
       <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="פנוי במחסן אחרי כל ההזמנות הפתוחות, כולל ההזמנה הזו">מלאי זמין</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
         <tbody>
           {active.map(renderLine)}
-          {active.length === 0 && <tr><td className="empty-col" colSpan={9}>אין מוצרים לספק בהזמנה</td></tr>}
+          {active.length === 0 && <tr><td className="empty-col" colSpan={10}>אין מוצרים לספק בהזמנה</td></tr>}
         </tbody>
       </table>
     </div>
@@ -783,7 +810,7 @@ function OrderLines({ order, onChanged }) {
         <div className="table-wrap ns-table" style={{ margin: '6px 0 12px' }}>
           <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="פנוי במחסן אחרי כל ההזמנות הפתוחות, כולל ההזמנה הזו">מלאי זמין</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
             <tbody>{inactive.map(renderLine)}</tbody>
           </table>
