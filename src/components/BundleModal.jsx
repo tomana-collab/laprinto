@@ -87,7 +87,7 @@ export default function BundleModal({ bundle: initial, onClose, onSaved }) {
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal wide bnd-modal">
         <div className="modal-title-row">
-          <h2>{bundle.name} <span className="bundle-badge">🎁 באנדל</span></h2>
+          <h2>{bundle.name} <span className="bundle-badge">🎁 באנדל</span>{price > FREE_SHIP_OVER && <span className="freeship-badge">🚚 משלוח חינם</span>}</h2>
         </div>
 
         <div className="bnd-head">

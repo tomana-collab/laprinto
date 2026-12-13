@@ -1021,7 +1021,8 @@ button.sidebar-brand:active{ transform:scale(.97); }
 
 /* באנדל (מארז מהאתר): תגית ברשימה, וחלון עם כרטיס לכל רכיב וסיכום משותף */
 .bundle-badge{ display:inline-block; margin-inline-start:6px; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; background:#FFF1DC; color:#9A5B00; border:1px solid #F2D3A3; white-space:nowrap; vertical-align:middle; }
-.bnd-modal h2 .bundle-badge{ font-size:12px; }
+.freeship-badge{ display:inline-block; margin-inline-start:6px; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; background:#E7F6EC; color:#1B6B3A; border:1px solid #BFE3CC; white-space:nowrap; vertical-align:middle; }
+.bnd-modal h2 .bundle-badge, .bnd-modal h2 .freeship-badge{ font-size:12px; }
 .bnd-head{ display:grid; grid-template-columns:repeat(4, auto); gap:10px 22px; align-items:end; background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
 .bnd-head span{ display:block; font-size:12px; color:var(--ink-soft); }
 .bnd-head b{ font-size:16px; }
