@@ -1,3 +1,4 @@
+import { inCategory, categoryOptions } from '../lib/category'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
@@ -221,7 +222,8 @@ export default function GenericModule({ config, focusId = null }) {
     }
     const val = filterValues[f.key]
     if (!val) continue
-    if (f.type === 'month') filtered = filtered.filter(r => (r[f.key] || '').startsWith(val))
+    if (f.type === 'category') filtered = filtered.filter(r => inCategory(r, val)) // קטגוריה או תת קטגוריה
+    else if (f.type === 'month') filtered = filtered.filter(r => (r[f.key] || '').startsWith(val))
     else if (val === '__none') filtered = filtered.filter(r => !r[f.key])
     else filtered = filtered.filter(r => r[f.key] === val)
   }
@@ -347,6 +349,14 @@ export default function GenericModule({ config, focusId = null }) {
                 relation={f.relation}
                 placeholder={f.label}
               />
+            ) : f.type === 'category' ? (
+              <select key={f.key} value={filterValues[f.key] || ''} onChange={e => setFilter(f.key, e.target.value)}>
+                <option value="">{f.label}</option>
+                {(() => { const { roots, subs } = categoryOptions(viewRows); return <>
+                  <optgroup label="קטגוריות">{roots.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>
+                  <optgroup label="תתי קטגוריות">{subs.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>
+                </> })()}
+              </select>
             ) : f.type === 'values' ? (
               <select
                 key={f.key}
