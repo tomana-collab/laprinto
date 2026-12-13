@@ -245,11 +245,11 @@ export const MODULES = {
           : `₪${row.price}`
       ) },
       // רווח מיד אחרי המחיר באתר
-      // רווח נטו ליחידה ללא מע״מ: מחיר באתר ללא מע״מ פחות מחיר קנייה ללא מע״מ (אחרי הנחת ספק) ועמלת סליקה. בלי משלוח.
+      // רווח נטו ליחידה ללא מע״מ: מחיר באתר ללא מע״מ פחות מחיר קנייה ללא מע״מ (אחרי הנחת ספק) ועמלת סליקה. מעל 555 ₪ (משלוח חינם) יורדת גם עלות ההובלה.
       // מחושב ב-DB (profit). מוצר בלי עלות: "—" (אחרת היה נראה כאילו כל המחיר רווח)
-      { key: 'profit', label: 'רווח נטו ללא מע״מ (בלי משלוח)', sortValue: row => Number(row.cost) > 0 ? Number(row.profit) : -Infinity,
+      { key: 'profit', label: 'רווח נטו ללא מע״מ', sortValue: row => Number(row.cost) > 0 ? Number(row.profit) : -Infinity,
         render: row => Number(row.cost) > 0
-          ? <span className={row.profit >= 0 ? 'pos' : 'neg'} title={`מחיר באתר ללא מע״מ ₪${noVat(row.price)} − מחיר קנייה ללא מע״מ ₪${row.cost_after_discount ?? row.cost} − עמלת סליקה ₪${row.clearing_fee} (ללא מע״מ)`}><b>₪{row.profit}</b> <small className="cmp-sub">ללא מע״מ</small></span>
+          ? <span className={row.profit >= 0 ? 'pos' : 'neg'} title={`מחיר באתר ללא מע״מ ₪${noVat(row.price)} − מחיר קנייה ללא מע״מ ₪${row.cost_after_discount ?? row.cost} − עמלת סליקה ₪${row.clearing_fee}${Number(row.free_ship_cost) > 0 ? ` − הובלה ₪${row.free_ship_cost} (משלוח חינם)` : ''} (ללא מע״מ)`}><b>₪{row.profit}</b> <small className="cmp-sub">ללא מע״מ</small></span>
           : <span className="cmp-sub" title="לא הוזנה עלות למוצר">אין עלות</span> },
       { key: 'clearing_fee', label: 'עמלת סליקה (ללא מע״מ)', render: row => Number(row.cost) > 0 ? `₪${row.clearing_fee}` : '—' },
       { key: 'margin_percent', label: 'מרווח (מהמחיר ללא מע״מ)', sortValue: row => Number(row.cost) > 0 ? Number(row.margin_percent) : -Infinity, render: row => Number(row.cost) > 0 ? `${row.margin_percent}%` : '—' },

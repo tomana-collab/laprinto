@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../contexts/AuthContext'
-import { calcProduct, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expensesInRange, SUPPLIER_RETURN, returnsInRange, returnNet, WHOLESALE, calcWholesale, wholesaleDay } from '../lib/pricing'
+import { calcProduct, FREE_SHIP_OVER, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expensesInRange, SUPPLIER_RETURN, returnsInRange, returnNet, WHOLESALE, calcWholesale, wholesaleDay } from '../lib/pricing'
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
@@ -1161,9 +1161,10 @@ function ProductBreakdown({ form }) {
       {row('מחיר מכירה ללא מע״מ', `₪${c.priceNoVat}`)}
       {row('מחיר קנייה ללא מע״מ (אחרי הנחת ספק)', `−₪${c.costAfterDiscount}`, 'neg')}
       {row('עמלת סליקה ללא מע״מ (0.75%)', `−₪${c.clearingFee}`, 'neg')}
+      {c.shipCost > 0 && row(`הובלה (משלוח חינם מעל ₪${FREE_SHIP_OVER})`, `−₪${c.shipCost}`, 'neg')}
       <div className="cmp-sub">לידיעה: מחיר קנייה כולל מע״מ ₪{c.costWithVat}</div>
       <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '6px 0' }} />
-      {row('רווח סופי (בלי משלוח)', `₪${c.profit} ללא מע״מ (${c.margin}%)`, c.profit >= 0 ? 'pos' : 'neg')}
+      {row('רווח סופי', `₪${c.profit} ללא מע״מ (${c.margin}%)`, c.profit >= 0 ? 'pos' : 'neg')}
     </div>
   )
 }

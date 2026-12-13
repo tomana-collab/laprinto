@@ -70,7 +70,7 @@ export default function Settings() {
     if (bad) { setShipMsg({ type: 'err', text: bad.error?.message || 'אין הרשאה לעדכן' }); return }
     setShippingCost(Number(shipCost))
     for (const c of SHIPPING_COMPANIES) setCompanyCost(c.key, Number(companyCosts[c.key]))
-    setShipMsg({ type: 'ok', text: 'נשמר. הרווח בהזמנות מחושב מעכשיו לפי העלות החדשה' })
+    setShipMsg({ type: 'ok', text: 'נשמר. הרווח בהזמנות ובמוצרים עם משלוח חינם מחושב מעכשיו לפי העלות החדשה' })
   }
   const [hook, setHook] = useState({ is_set: false, tail: null })
   const [hookUrl, setHookUrl] = useState('')

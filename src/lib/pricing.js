@@ -1,5 +1,6 @@
 // נוסחת רווחיות. כל הרווחים במערכת ללא מע״מ:
 //   מחיר מכירה ללא מע״מ − מחיר קנייה ללא מע״מ (אחרי הנחת ספק) − הוצאות נלוות − עמלת סליקה (ללא מע״מ)
+//   (במוצר מעל 555 ₪: פחות עלות ההובלה הממוצעת, משלוח חינם ללקוח)
 //   + מה שהלקוח שילם על משלוח ללא מע״מ − עלות המשלוח שלנו ללא מע״מ (לפי חברת השליחויות, או ממוצע אם לא נבחרה)
 // הנוסחה למוצר חייבת להישאר זהה לעמודות המחושבות ב-DB (supabase/migrations/2026-11-29-profit-without-vat.sql) — כאן היא משמשת
 // לתצוגה חיה בטופס העריכה לפני השמירה.
@@ -43,7 +44,12 @@ export function orderShipInfo(order) {
 }
 export const orderShipCost = order => orderShipInfo(order).cost
 
-export function calcProduct({ cost, supplier_discount_percent, extra_expenses, price }) {
+// מוצר שמחירו מעל הסף מקבל משלוח חינם באתר: עלות ההובלה הממוצעת יורדת מהרווח שלו (כמו ב-DB, free_ship_cost)
+export const FREE_SHIP_OVER = 555
+export const freeShipCost = price => Number(price) > FREE_SHIP_OVER ? SHIPPING_COST : 0
+
+// noShip: בלי ניכוי הובלה (חלק של רכיב בתוך מארז: ההובלה יורדת פעם אחת, מהמארז כולו)
+export function calcProduct({ cost, supplier_discount_percent, extra_expenses, price, noShip }) {
   const c = Number(cost) || 0
   const d = Number(supplier_discount_percent) || 0
   const extra = Number(extra_expenses) || 0
@@ -53,10 +59,11 @@ export function calcProduct({ cost, supplier_discount_percent, extra_expenses, p
   const costAfterDiscount = r2(c * (1 - d / 100))            // מחיר קנייה ללא מע״מ
   const costWithVat = r2(c * (1 - d / 100) * (1 + VAT_RATE)) // לתצוגה בלבד
   const clearingFee = r2(p * CLEARING_RATE)                  // ללא מע״מ
-  const profit = r2(p / (1 + VAT_RATE) - c * (1 - d / 100) - p * CLEARING_RATE - extra)
+  const shipCost = noShip ? 0 : freeShipCost(p)
+  const profit = r2(p / (1 + VAT_RATE) - c * (1 - d / 100) - p * CLEARING_RATE - extra - shipCost)
   const margin = priceNoVat > 0 ? Math.round((profit / priceNoVat) * 1000) / 10 : 0
 
-  return { priceNoVat, costAfterDiscount, costWithVat, clearingFee, extra, profit, margin }
+  return { priceNoVat, costAfterDiscount, costWithVat, clearingFee, extra, shipCost, profit, margin }
 }
 
 // עלות שורת פריט אחת ללא מע״מ (מחיר קנייה ללא מע״מ + הוצאות נלוות, כפול כמות), או null אם חסרה עלות.

@@ -854,12 +854,12 @@ function LatestPrices({ row, stores }) {
                     <td>{o.url ? <a href={o.url} target="_blank" rel="noopener noreferrer">{ils(o.price)}</a> : ils(o.price)}{o.collection_method === 'manual' && <span className="cmp-offer-manual"> ✎</span>}</td>
                     <td>{g ? <span className={g.diff < 0 ? 'neg' : g.diff > 0 ? 'pos' : ''}><GapText g={g} /></span> : '—'}</td>
                     <td>{c ? (
-                      <span title={`המחיר שלו ${ils(o.price)}, ללא מע״מ ${ils(c.priceNoVat)} − עלות הקנייה שלי ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · הרווח שלי היום: ${ils(mine.profit)}` : ''}`}>
+                      <span title={`המחיר שלו ${ils(o.price)}, ללא מע״מ ${ils(c.priceNoVat)} − עלות הקנייה שלי ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.shipCost ? ` − הובלה ${ils(c.shipCost)}` : ''}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · הרווח שלי היום: ${ils(mine.profit)}` : ''}`}>
                         <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
                       </span>
                     ) : <span className="cmp-sub">חסרה עלות</span>}</td>
                     <td>{mine ? (
-                      <span title={`המחיר שלי ${ils(row.price)} (ללא מע״מ ${ils(mine.priceNoVat)}) − מחיר הקנייה שלי ${ils(mine.costAfterDiscount)} − סליקה ${ils(mine.clearingFee)}${mine.extra ? ` − הוצאות נלוות ${ils(mine.extra)}` : ''}`}>
+                      <span title={`המחיר שלי ${ils(row.price)} (ללא מע״מ ${ils(mine.priceNoVat)}) − מחיר הקנייה שלי ${ils(mine.costAfterDiscount)} − סליקה ${ils(mine.clearingFee)}${mine.shipCost ? ` − הובלה ${ils(mine.shipCost)}` : ''}${mine.extra ? ` − הוצאות נלוות ${ils(mine.extra)}` : ''}`}>
                         <b className={mine.profit < 0 ? 'neg' : ''}>{ils(mine.profit)}</b> <span className="cmp-sub">({pct(mine.margin)})</span>
                       </span>
                     ) : '—'}</td>

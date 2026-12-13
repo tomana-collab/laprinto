@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { calcProduct, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
+import { calcProduct, freeShipCost, FREE_SHIP_OVER, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
 
 // מחשבון רווח ללא מע״מ: מחיר מכירה ללא מע״מ → כמה נשאר אחרי מחיר הקנייה ללא מע״מ (אחרי הנחת ספק) ועמלת סליקה.
-// בלי משלוח. אפשר לבחור מוצר (העלות נמשכת ממנו) או להזין עלות ידנית. אותה נוסחה כמו ברווחיות המוצרים (lib/pricing)
+// מעל 555 ₪ (משלוח חינם) יורדת גם עלות ההובלה. אפשר לבחור מוצר (העלות נמשכת ממנו) או להזין עלות ידנית. אותה נוסחה כמו ברווחיות המוצרים (lib/pricing)
 const r2 = n => Math.round(n * 100) / 100
 const ils = n => `₪${r2(n).toLocaleString('he-IL', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 
@@ -41,12 +41,18 @@ export default function ProfitCalc() {
   const paid = r2(sale - couponAmt) // מה שהלקוח משלם בפועל (כולל מע"מ)
   const c = useMemo(() => calcProduct({ cost, supplier_discount_percent: disc, price: paid }), [cost, disc, paid])
   // מחיר מינימלי בלי הפסד: המחיר שבו הרווח 0 (העמלה היא אחוז מהמחיר)
-  const breakEven = r2((c.costAfterDiscount) / (1 / (1 + VAT_RATE) - CLEARING_RATE))
+  // מעל סף המשלוח החינם צריך לכסות גם את ההובלה
+  const priceFor = profit => {
+    const k = 1 / (1 + VAT_RATE) - CLEARING_RATE
+    const base = (c.costAfterDiscount + profit) / k
+    return base > FREE_SHIP_OVER ? base + freeShipCost(base) / k : base
+  }
+  const breakEven = r2(priceFor(0))
   const ready = sale > 0 && Number(cost) > 0
   // מחיר מכירה מומלץ (כולל מע״מ, כמו באתר, לפני קופון): המחיר שבו נשאר בדיוק רווח היעד אחרי הכל
   const couponPct = Math.min(Number(coupon) || 0, 99.9)
   const targetNum = Number(target) || 0
-  const recPaid = (c.costAfterDiscount + targetNum) / (1 / (1 + VAT_RATE) - CLEARING_RATE)
+  const recPaid = priceFor(targetNum)
   const recommended = Math.ceil(recPaid / (1 - couponPct / 100))
   const gap = sale > 0 ? r2(sale - recommended) : null
 
@@ -61,7 +67,7 @@ export default function ProfitCalc() {
     <div>
       <div className="module-head"><h2>🧮 מחשבון רווח</h2></div>
       <div className="cmp-sub" style={{ marginBottom: 14 }}>
-        מכניסים מחיר מכירה ורואים כמה נשאר אחרי עלות הקנייה ועמלת סליקה — הכל ללא מע״מ. בלי משלוח. אפשר לבחור מוצר כדי למשוך את העלות שלו, או להזין ידנית.
+        מכניסים מחיר מכירה ורואים כמה נשאר אחרי עלות הקנייה ועמלת סליקה — הכל ללא מע״מ. מעל ₪{FREE_SHIP_OVER} (משלוח חינם) יורדת גם עלות ההובלה. אפשר לבחור מוצר כדי למשוך את העלות שלו, או להזין ידנית.
       </div>
 
       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -99,6 +105,7 @@ export default function ProfitCalc() {
           {row('מחיר מכירה ללא מע״מ', ils(c.priceNoVat))}
           {row('מחיר קנייה ללא מע״מ (אחרי הנחת ספק)', `−${ils(c.costAfterDiscount)}`, 'neg')}
           {row('עמלת סליקה ללא מע״מ (0.75%)', `−${ils(c.clearingFee)}`, 'neg')}
+          {c.shipCost > 0 && row(`הובלה (משלוח חינם מעל ₪${FREE_SHIP_OVER})`, `−${ils(c.shipCost)}`, 'neg')}
           {hr}
           {row('רווח', ready ? `${ils(c.profit)} ללא מע״מ` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '', true)}
           {row('מרווח מהמחיר ללא מע״מ', ready ? `${c.margin}%` : '—', ready ? (c.profit >= 0 ? 'pos' : 'neg') : '')}
@@ -107,7 +114,7 @@ export default function ProfitCalc() {
             <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--soft, rgba(127,127,127,0.08))' }}>
               {row(`מחיר מכירה מומלץ לרווח של ${ils(targetNum)} ללא מע״מ`, ils(recommended), 'pos', true)}
               <div className="cmp-sub">
-                כולל מע״מ, כמו באתר{couponPct > 0 ? `, לפני קופון של ${couponPct}%` : ''}. מעוגל כלפי מעלה לשקל. בלי משלוח.
+                כולל מע״מ, כמו באתר{couponPct > 0 ? `, לפני קופון של ${couponPct}%` : ''}. מעוגל כלפי מעלה לשקל.
                 {gap !== null && (gap >= 0
                   ? <> המחיר שהזנת גבוה ב-{ils(gap)} מהמומלץ.</>
                   : <> <span className="neg">המחיר שהזנת נמוך ב-{ils(-gap)} מהמומלץ.</span></>)}

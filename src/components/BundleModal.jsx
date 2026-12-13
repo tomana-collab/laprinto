@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { calcProduct, noVat } from '../lib/pricing'
+import { calcProduct, noVat, FREE_SHIP_OVER } from '../lib/pricing'
 import { wpProductEditUrl } from '../lib/site'
 import ProductStock from './ProductStock'
 import { RelationField, ProductOrders } from '../modules/GenericModule'
@@ -70,7 +70,7 @@ export default function BundleModal({ bundle: initial, onClose, onSaved }) {
 
   // חישובים: לכל רכיב לפי הטופס (חי), ולבאנדל כולו
   const price = Number(bundle.price) || 0
-  const live = (parts || []).map(p => p.missing ? null : calcProduct({ ...forms[p.id], price: parts.length ? price / parts.length : 0 }))
+  const live = (parts || []).map(p => p.missing ? null : calcProduct({ ...forms[p.id], price: parts.length ? price / parts.length : 0, noShip: true }))
   const complete = parts && parts.length > 0 && parts.every((p, i) => !p.missing && Number(forms[p.id]?.cost) > 0 && live[i])
   const partsCost = live.reduce((a, c) => a + (c?.costAfterDiscount || 0), 0)
   const partsExtra = live.reduce((a, c) => a + (c?.extra || 0), 0)
@@ -170,10 +170,11 @@ export default function BundleModal({ bundle: initial, onClose, onSaved }) {
             {parts.map((p, i) => !p.missing && row(`מחיר קנייה: ${p.sku || p.name}`, `−${money(live[i].costAfterDiscount)}`, 'neg'))}
             {extraTotal > 0 && row('הוצאות נוספות (רכיבים ובאנדל)', `−${money(extraTotal)}`, 'neg')}
             {row('עמלת סליקה ללא מע״מ (0.75%)', `−${money(total.clearingFee)}`, 'neg')}
+            {total.shipCost > 0 && row(`הובלה (משלוח חינם מעל ₪${FREE_SHIP_OVER})`, `−${money(total.shipCost)}`, 'neg')}
             <div className="cmp-sub">לידיעה: עלות כוללת כולל מע״מ {money(live.reduce((a, c) => a + (c?.costWithVat || 0), 0))}</div>
             <hr />
             {complete
-              ? row('רווח סופי למארז (בלי משלוח)', `${money(total.profit)} ללא מע״מ (${total.margin}%)`, total.profit >= 0 ? 'pos' : 'neg')
+              ? row('רווח סופי למארז', `${money(total.profit)} ללא מע״מ (${total.margin}%)`, total.profit >= 0 ? 'pos' : 'neg')
               : <div className="err-inline" style={{ margin: 0 }}>חסר מחיר קנייה באחד הרכיבים, לכן הרווח עוד לא סופי</div>}
             {!managed && Math.abs(dbCost - partsCost) > 0.01 && (
               <div className="cmp-sub" style={{ marginTop: 6 }}>
