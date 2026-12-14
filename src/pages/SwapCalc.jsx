@@ -41,17 +41,24 @@ function Picker({ label, products, picked, onPick }) {
   )
 }
 
-// חיפוש הזמנה קיימת לפי מספר או שם לקוח, ובחירת המוצר שרוצים להחליף בה
+// בחירת הזמנה קיימת: לחיצה בשדה פותחת את כל ההזמנות הפתוחות (בטיפול), וחיפוש לפי מספר או שם מוצא גם סגורות. אחר כך בוחרים את המוצר להחלפה
+const ORDER_COLS = '*, products(name, image_url, cost_with_vat, extra_expenses)'
 function OrderPicker({ picked, lineId, onPick }) {
   const [q, setQ] = useState('')
   const [found, setFound] = useState([])
   const [error, setError] = useState('')
+  const [open, setOpen] = useState(false)
+  const [openOrders, setOpenOrders] = useState(null)
+  useEffect(() => {
+    if (!open) return
+    supabase.from('orders').select(ORDER_COLS).eq('wc_status', 'processing').order('order_date', { ascending: false }).order('created_at')
+      .then(({ data, error: e }) => { if (e) setError(e.message); setOpenOrders(groupOrders(data || [])) })
+  }, [open])
   useEffect(() => {
     const t = q.trim().replace(/[,()%*\\"]/g, '')
     if (t.length < 2) { setFound([]); return }
     let alive = true
     const timer = setTimeout(async () => {
-      const cols = '*, products(name, image_url, cost_with_vat, extra_expenses)'
       const hit = await supabase.from('orders').select('id, wc_order_id, merged_into_wc_order_id')
         .or(`order_number.ilike.%${t}%,customer_name.ilike.%${t}%`).order('order_date', { ascending: false }).limit(20)
       if (hit.error) { if (alive) setError(hit.error.message); return }
@@ -60,7 +67,7 @@ function OrderPicker({ picked, lineId, onPick }) {
       const single = hit.data.filter(x => !x.merged_into_wc_order_id && !x.wc_order_id).map(x => x.id)
       const parts = [keys.length && `wc_order_id.in.(${keys.join(',')})`, keys.length && `merged_into_wc_order_id.in.(${keys.join(',')})`, single.length && `id.in.(${single.join(',')})`].filter(Boolean)
       if (!parts.length) { if (alive) { setFound([]); setError('') } return }
-      const rows = await supabase.from('orders').select(cols).or(parts.join(',')).order('order_date', { ascending: false }).order('created_at')
+      const rows = await supabase.from('orders').select(ORDER_COLS).or(parts.join(',')).order('order_date', { ascending: false }).order('created_at')
       if (!alive) return
       if (rows.error) { setError(rows.error.message); return }
       setError(''); setFound(groupOrders(rows.data).slice(0, 8))
@@ -68,6 +75,8 @@ function OrderPicker({ picked, lineId, onPick }) {
     return () => { alive = false; clearTimeout(timer) }
   }, [q])
 
+  const searching = q.trim().length >= 2
+  const list = searching ? found : open ? openOrders || [] : []
   const nameOf = l => l.products?.name || l.product_name || '—'
   const liveLines = o => o.lines.filter(l => !l.not_supplied)
   const title = o => `${o.order_number ? `#${o.order_number}` : 'הזמנה ידנית'} · ${o.customer_name || '—'} · ${formatDate(o.order_date)}`
@@ -90,13 +99,18 @@ function OrderPicker({ picked, lineId, onPick }) {
         </>
       ) : (
         <>
-          <input placeholder="חפש לפי מספר הזמנה או שם לקוח" value={q} onChange={e => setQ(e.target.value)} />
+          <input placeholder="לחץ לבחירה מההזמנות הפתוחות, או חפש לפי מספר / שם לקוח" value={q} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={e => setQ(e.target.value)} />
           {error && <div className="err-inline">{error}</div>}
-          {found.map(o => (
-            <button key={o.id} type="button" className="free-option" onClick={() => { const live = liveLines(o); onPick(o, live.length === 1 ? live[0] : null) }}>
-              {title(o)} <span className="cmp-sub">{o.lines.map(nameOf).join(' | ')}</span>
-            </button>
-          ))}
+          {open && !searching && <div className="cmp-sub">{openOrders === null ? 'טוען הזמנות פתוחות…' : openOrders.length ? `${openOrders.length} הזמנות פתוחות` : 'אין הזמנות פתוחות'} · <button type="button" className="link-btn" onClick={() => setOpen(false)}>סגירה</button></div>}
+          {list.length > 0 && (
+            <div className="order-pick-list">
+              {list.map(o => (
+                <button key={o.id} type="button" className="free-option" onClick={() => { const live = liveLines(o); setOpen(false); onPick(o, live.length === 1 ? live[0] : null) }}>
+                  <span>{title(o)}</span> <span className="cmp-sub">{o.lines.map(nameOf).join(' | ')}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>
