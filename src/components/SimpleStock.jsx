@@ -12,14 +12,15 @@ import { useSort, sortRows, SortTh } from '../lib/sort'
 //   תיקון ספירה = מה שנשמר בספירת מלאי (products.opening_stock), כדי שהמלאי יתאים למה שספרת במחסן
 //   פחת = מה שנרשם כפחת (נשבר / נפל / אבד), לפי המק"ט של המוצר
 //   במלאי = נקלט − נמכר − פחת + תיקון ספירה. מוצגים רק מק"טים שנשאר מהם במלאי (בלי מינוסים)
+//   עלות ליחידה = עלות המוצר אחרי הנחת ספק, לפני מע״מ (products.cost_after_discount, כמו בעמוד המוצרים)
 //   שווי במכירה = מחיר המוצר באתר × במלאי (כולל מע"מ). שווי בקנייה = עלות המוצר כולל מע"מ (אחרי הנחת ספק) × במלאי
 const norm = s => String(s || '').trim().toUpperCase()
 
 export async function loadSimpleStock() {
   const [ri, or, op, wo] = await Promise.all([
-    supabase.from('stock_receipt_items').select('quantity, product_id, products(name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat), stock_receipts(status)'),
-    supabase.from('orders').select('sku, product_id, quantity, wc_status, not_supplied, products(name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat)'),
-    supabase.from('products').select('id, name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat, opening_stock').neq('opening_stock', 0),
+    supabase.from('stock_receipt_items').select('quantity, product_id, products(name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat, cost_after_discount), stock_receipts(status)'),
+    supabase.from('orders').select('sku, product_id, quantity, wc_status, not_supplied, products(name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat, cost_after_discount)'),
+    supabase.from('products').select('id, name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat, cost_after_discount, opening_stock').neq('opening_stock', 0),
     supabase.from('stock_writeoffs').select('quantity, product_id, products(sku)'),
   ])
   if (wo.error) throw wo.error
@@ -31,14 +32,14 @@ export async function loadSimpleStock() {
     if ((i.stock_receipts?.status || 'סופק') !== 'סופק') continue
     const k = norm(i.products?.sku)
     if (!k) continue
-    const e = map.get(k) || { sku: i.products.sku, name: i.products.name, image_url: i.products.image_url, category: i.products.category, subcategory: i.products.subcategory, wc_categories: i.products.wc_categories, price: Number(i.products.price) || 0, cost: Number(i.products.cost_with_vat) || 0, product_id: i.product_id, received: 0, sold: 0, adjust: 0 }
+    const e = map.get(k) || { sku: i.products.sku, name: i.products.name, image_url: i.products.image_url, category: i.products.category, subcategory: i.products.subcategory, wc_categories: i.products.wc_categories, price: Number(i.products.price) || 0, cost: Number(i.products.cost_with_vat) || 0, unitCost: Number(i.products.cost_after_discount) || 0, product_id: i.product_id, received: 0, sold: 0, adjust: 0 }
     e.received += Number(i.quantity) || 0
     map.set(k, e)
   }
   // תיקון מספירת מלאי — גם למוצר שאף פעם לא נקלט בתעודה (למשל סחורה שהייתה לפני התעודות)
   for (const p of op.data || []) {
     const k = norm(p.sku) || 'ID:' + p.id
-    const e = map.get(k) || { sku: p.sku || '', name: p.name, image_url: p.image_url, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, product_id: p.id, received: 0, sold: 0, adjust: 0 }
+    const e = map.get(k) || { sku: p.sku || '', name: p.name, image_url: p.image_url, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, unitCost: Number(p.cost_after_discount) || 0, product_id: p.id, received: 0, sold: 0, adjust: 0 }
     e.adjust += Number(p.opening_stock) || 0
     map.set(k, e)
   }
@@ -52,7 +53,7 @@ export async function loadSimpleStock() {
     let e = map.get(k)
     if (!e && o.products) {
       const p = o.products
-      e = { sku: p.sku || '', name: p.name, image_url: p.image_url, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, product_id: o.product_id, received: 0, sold: 0, adjust: 0 }
+      e = { sku: p.sku || '', name: p.name, image_url: p.image_url, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, unitCost: Number(p.cost_after_discount) || 0, product_id: o.product_id, received: 0, sold: 0, adjust: 0 }
       map.set(k, e)
     }
     if (e) e.sold += Number(o.quantity) || 0
@@ -90,7 +91,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
       .filter(r => !t || r.name.toLowerCase().includes(t) || r.sku.toLowerCase().includes(t))
       .sort((a, b) => a.name.localeCompare(b.name, 'he'))
   }, [rows, q, category, all])
-  const sorted = sortRows(shown, { name: r => r.name, stock: r => r.stock, sold: r => r.sold, received: r => r.received, adjust: r => r.adjust, writeoff: r => r.writeoff || 0, sku: r => r.sku, saleValue: r => r.saleValue, costValue: r => r.costValue }, sort)
+  const sorted = sortRows(shown, { name: r => r.name, stock: r => r.stock, sold: r => r.sold, received: r => r.received, unitCost: r => r.unitCost, adjust: r => r.adjust, writeoff: r => r.writeoff || 0, sku: r => r.sku, saleValue: r => r.saleValue, costValue: r => r.costValue }, sort)
   useEffect(() => { onCount?.(shown.length, shown.reduce((a, r) => a + Math.max(0, r.stock), 0)) }, [shown])
 
   const hasAdjust = (rows || []).some(r => r.adjust)
@@ -114,6 +115,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             <SortTh k="stock" sort={sort} onSort={onSort}>במלאי</SortTh>
             <SortTh k="sold" sort={sort} onSort={onSort}>נמכר</SortTh>
             <SortTh k="received" sort={sort} onSort={onSort}>נקלט בתעודות</SortTh>
+            <SortTh k="unitCost" sort={sort} onSort={onSort} title="עלות ליחידה אחרי הנחת ספק, לפני מע״מ (כמו בעמוד המוצרים)">עלות ליחידה (לפני מע״מ)</SortTh>
             <SortTh k="saleValue" sort={sort} onSort={onSort} title="מחיר המוצר באתר (כולל מע״מ) × יחידות במלאי">שווי במכירה</SortTh>
             <SortTh k="costValue" sort={sort} onSort={onSort} title="עלות המוצר כולל מע״מ, אחרי הנחת ספק × יחידות במלאי">שווי בקנייה</SortTh>
             {hasWriteoff && <SortTh k="writeoff" sort={sort} onSort={onSort} title="פחת (נשבר / נפל / אבד), קד״מ, מוצרים שנלקחו בעלות, נמכרו לסיטונאות או הוחזרו לספק">יצא מהמלאי</SortTh>}
@@ -128,6 +130,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             <td>{units}</td>
             <td>{shown.reduce((a, r) => a + r.sold, 0)}</td>
             <td>{shown.reduce((a, r) => a + r.received, 0)}</td>
+            <td></td>
             <td>{ils(totalSale)}</td>
             <td>{ils(totalCost)}</td>
             {hasWriteoff && <td className="neg">−{shown.reduce((a, r) => a + (r.writeoff || 0), 0)}</td>}
@@ -137,13 +140,14 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             <td></td>
           </tr></thead>
           <tbody>
-            {shown.length === 0 && <tr><td className="empty-col" colSpan={8 + (hasAdjust ? 1 : 0) + (hasWriteoff ? 1 : 0) + (all ? 1 : 0)}>אין מוצרים במלאי</td></tr>}
+            {shown.length === 0 && <tr><td className="empty-col" colSpan={9 + (hasAdjust ? 1 : 0) + (hasWriteoff ? 1 : 0) + (all ? 1 : 0)}>אין מוצרים במלאי</td></tr>}
             {sorted.map(r => (
               <tr key={r.sku} style={{ cursor: 'default' }}>
                 <td><div className="line-cell mid"><ProductImg src={r.image_url} /><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.name}</a></div></td>
                 <td><b className={r.stock < 0 ? 'neg' : ''}>{r.stock}</b></td>
                 <td>{r.sold}</td>
                 <td>{r.received}</td>
+                <td>{r.unitCost ? `₪${r.unitCost.toLocaleString('he-IL', { maximumFractionDigits: 2 })}` : <span title="לא הוזנה עלות למוצר">—</span>}</td>
                 <td>{r.price ? ils(r.saleValue) : '—'}</td>
                 <td>{r.cost ? ils(r.costValue) : <span title="לא הוזנה עלות למוצר">—</span>}</td>
                 {hasWriteoff && <td>{r.writeoff ? <span className="neg">−{r.writeoff}</span> : '—'}</td>}
