@@ -22,6 +22,15 @@ const EXPENSE = MODULES.expenses // שדות וטבלה של הוצאה כללי
 const monthLabel = m => new Date(`${m}-01T12:00:00`).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' })
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0)
 const NO_SUPPLIER = 'ללא ספק'
+const emptyItem = () => ({ text: '', product_id: '', quantity: 1, unit_cost: '', discount_percent: '' })
+// שורה בטיוטה: אם בינתיים המוצר נוסף לאתר, הטקסט שהוקלד (מק״ט או שם מלא) מזוהה לבד
+function draftItem(it, products) {
+  if (products.some(p => p.id === it.product_id)) return it
+  const t = String(it.text || '').trim().toLowerCase()
+  const p = t && products.find(x => String(x.sku || '').toLowerCase() === t || label(x).toLowerCase() === t)
+  if (!p) return { ...it, product_id: '' }
+  return { ...it, text: label(p), product_id: p.id, ...(!it.unit_cost ? { unit_cost: p.cost || '', discount_percent: p.supplier_discount_percent || '' } : {}) }
+}
 // יש תשלום שנרשם בדף הספקים: מצב התשלום משתנה רק משם
 const hasPayment = r => (r.supplier_payment_allocations || []).length > 0
 const PAY_NOTE = 'התשלום נרשם בדף הספקים. כדי לשנות, מבטלים אותו שם'
@@ -55,6 +64,7 @@ export default function Receipts({ focusId }) {
   const [payFilter, setPayFilter] = useState('all') // all | open | paid | none | unchecked
   const [editing, setEditing] = useState(null) // {} חדשה | תעודה קיימת (צפייה/מחיקה)
   const [expenses, setExpenses] = useState([])
+  const [drafts, setDrafts] = useState([]) // תעודות שנשמרו כטיוטה ועוד לא נקלטו
   const [returns, setReturns] = useState([]) // סחורה שהוחזרה לספקים: יורדת מהסכומים ומהחוב
   const [members, setMembers] = useState([])
   const [editingExp, setEditingExp] = useState(null) // הוצאה כללית פתוחה לעריכה
@@ -68,7 +78,7 @@ export default function Receipts({ focusId }) {
 
   async function load() {
     setError('')
-    const [r, p, s, x, t, b] = await Promise.all([
+    const [r, p, s, x, t, b, d] = await Promise.all([
       supabase.from('stock_receipts')
         .select('*, suppliers(name), stock_receipt_items(id, product_id, quantity, unit_cost, discount_percent, products(name, sku)), supplier_payment_allocations(id)')
         .order('doc_date', { ascending: false }).order('created_at', { ascending: false }),
@@ -77,10 +87,11 @@ export default function Receipts({ focusId }) {
       supabase.from('expenses').select(`${EXPENSE.selectQuery}, supplier_payment_allocations(id)`).order('expense_date', { ascending: false }), // לעובד שאינו אדמין חוזר ריק (RLS)
       supabase.from('team_members').select('id, full_name, email, role'),
       supabase.from('stock_writeoffs').select('id, kind, supplier_id, quantity, unit_price, sold_date, suppliers(name)').eq('kind', SUPPLIER_RETURN),
+      supabase.from('receipt_drafts').select('*').order('updated_at', { ascending: false }),
     ])
-    const err = [r, p, s, x, t, b].find(x => x.error)
+    const err = [r, p, s, x, t, b, d].find(x => x.error)
     if (err) { setError(err.error.message); setReceipts([]); return }
-    setExpenses(x.data); setMembers(t.data); setReturns(b.data)
+    setExpenses(x.data); setMembers(t.data); setReturns(b.data); setDrafts(d.data)
     setReceipts(r.data); const parents = new Set(p.data.map(x => x.wc_parent_id).filter(Boolean)); setProducts(p.data.filter(pr => !parents.has(pr.wc_product_id))); setSuppliers(s.data)
   }
   useEffect(() => { load() }, [])
@@ -96,9 +107,10 @@ export default function Receipts({ focusId }) {
 
   async function handleSave({ supplier_id, doc_number, doc_date, notes, status, payment_status, paid_amount, paid_at, paid_by, payment_method, payment_ref, items, updateCost = true }) {
     // לא מדלגים בשקט על שורות בעייתיות — עוצרים ומראים איזו שורה לא תקינה
-    const filled = items.map((i, n) => ({ ...i, n: n + 1 })).filter(i => i.text || i.product_id || Number(i.quantity) > 0)
+    // שורה ריקה לגמרי (למשל "+ שורה" שלא מולאה) לא חוסמת את השמירה
+    const filled = items.map((i, n) => ({ ...i, n: n + 1 })).filter(i => i.text || i.product_id || Number(i.unit_cost) > 0)
     const bad = filled.find(i => !i.product_id)
-    if (bad) { setError(`שורה ${bad.n}: המוצר "${bad.text}" לא נמצא. בחר מוצר מהרשימה שנפתחת (לפי מק"ט או שם).`); return }
+    if (bad) { setError(`שורה ${bad.n}: המוצר "${bad.text}" לא נמצא. בחר מוצר מהרשימה שנפתחת (לפי מק"ט או שם), מחק את השורה ב-✕, או שמור כטיוטה.`); return }
     const noQty = filled.find(i => !(Number(i.quantity) > 0))
     if (noQty) { setError(`שורה ${noQty.n}: חסרה כמות.`); return }
     const clean = filled
@@ -136,6 +148,11 @@ export default function Receipts({ focusId }) {
         await supabase.from('stock_receipts').delete().eq('id', data.id)
         setError(e2.message); return
       }
+      // הטיוטה הפכה לתעודה
+      if (editing?.draftId) {
+        const { error: e4 } = await supabase.from('receipt_drafts').delete().eq('id', editing.draftId)
+        if (e4) { setError('התעודה נשמרה, אבל מחיקת הטיוטה נכשלה: ' + e4.message); setEditing(null); load(); return }
+      }
     }
     // תעודה שסופקה מעדכנת את מחיר הקנייה של המוצר (עלות ליחידה לפני מע"מ + הנחת ספק) — רק אם זו התעודה האחרונה של המוצר,
     // כדי שעריכת תעודה ישנה לא תדרוס מחיר עדכני יותר. העלות במוצר משמשת לחישוב הרווח בהזמנות ובמוצרים
@@ -154,6 +171,21 @@ export default function Receipts({ focusId }) {
       if (failed) { setError('התעודה נשמרה, אבל עדכון מחיר הקנייה במוצרים נכשל: ' + failed.error.message); setEditing(null); load(); return }
     }
     setError(''); setEditing(null); showMonthOf(doc_date); load()
+  }
+  // טיוטה נשמרת כמו שהוקלדה, בלי בדיקות, ולא נוגעת במלאי ובסכומים
+  async function saveDraft(data) {
+    const row = { data, updated_at: new Date().toISOString() }
+    const { error: e } = await supabase.from('receipt_drafts')
+      .upsert(editing?.draftId ? { ...row, id: editing.draftId } : { ...row, created_by: user?.email || '' })
+    if (e) { setError(e.message); return }
+    setError(''); setEditing(null); load()
+  }
+  const openDraft = d => { setError(''); setEditing({ ...d.data, draftId: d.id }) }
+  async function deleteDraft(id) {
+    if (!window.confirm('למחוק את הטיוטה? אי אפשר לבטל.')) return
+    const { error: e } = await supabase.from('receipt_drafts').delete().eq('id', id)
+    if (e) { setError(e.message); return }
+    setEditing(null); load()
   }
   // נשמר מסמך מחודש אחר מזה שמוצג: עוברים אליו, כדי שלא ייעלם מהמסך
   const showMonthOf = d => { if (month && d && String(d).slice(0, 7) !== month) setMonth(String(d).slice(0, 7)) }
@@ -268,6 +300,18 @@ export default function Receipts({ focusId }) {
         </div>
       </div>
       {error && <div className="err-inline">{error}</div>}
+
+      {drafts.length > 0 && (
+        <div className="debt-suppliers">
+          <span className="cmp-sub">טיוטות שעוד לא נקלטו ({drafts.length}):</span>
+          {drafts.map(({ id, data, updated_at, ...d }) => {
+            const rows = (data.items || []).filter(i => i.text || i.product_id).length
+            return <button key={id} type="button" className="btn-soft" title="לחיצה ממשיכה את הטיוטה" onClick={() => openDraft({ id, data })}>
+              ✎ {data.doc_number || 'בלי מספר'} · {suppliers.find(s => s.id === data.supplier_id)?.name || NO_SUPPLIER} · {rows} שורות · נשמרה {formatDate(updated_at)}
+            </button>
+          })}
+        </div>
+      )}
 
       <div className="cmp-filters">
         <select value={month} onChange={e => setMonth(e.target.value)}>
@@ -462,19 +506,20 @@ export default function Receipts({ focusId }) {
       )}
       {editing && (
         <ReceiptModal
-          key={editing.id || 'new'}
+          key={editing.id || editing.draftId || 'new'}
           onOpenReceipt={id => { const r = receipts.find(x => x.id === id); if (r) { setError(''); setEditing(r) } }}
           initial={editing} products={products} suppliers={suppliers} error={error} receipts={receipts}
           onCancel={() => setEditing(null)} onSave={handleSave}
-          onDelete={editing.id ? () => handleDelete(editing.id) : null}
+          onDelete={editing.id ? () => handleDelete(editing.id) : editing.draftId ? () => deleteDraft(editing.draftId) : null}
+          onSaveDraft={editing.id ? null : saveDraft}
         />
       )}
     </div>
   )
 }
 
-function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, onDelete, receipts = [], onOpenReceipt }) {
-  const [updateCost, setUpdateCost] = useState(true)
+function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, onSaveDraft, onDelete, receipts = [], onOpenReceipt }) {
+  const [updateCost, setUpdateCost] = useState(initial.updateCost ?? true)
   // המחיר הזול ביותר (לפני מע״מ, אחרי הנחה) שבו המוצר התקבל בתעודות אחרות — להערה אדומה אם בתעודה הזו יקר יותר
   const cheapest = new Map()
   for (const r of receipts) {
@@ -506,7 +551,7 @@ function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, o
   const [docDate, setDocDate] = useState(initial.doc_date || today())
   const [notes, setNotes] = useState(initial.notes || '')
   const [status, setStatus] = useState(initial.status || 'סופק')
-  const [payStatus, setPayStatus] = useState(initial.id ? (initial.payment_status || '') : 'לא שולם')
+  const [payStatus, setPayStatus] = useState(initial.id ? (initial.payment_status || '') : (initial.payment_status ?? 'לא שולם'))
   const [paidAmount, setPaidAmount] = useState(initial.paid_amount ?? '')
   const [paidAt, setPaidAt] = useState(initial.paid_at || '')
   const [paidBy, setPaidBy] = useState(initial.paid_by || '')
@@ -517,7 +562,7 @@ function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, o
         const p = products.find(x => x.id === i.product_id)
         return { text: p ? label(p) : (i.products?.name || ''), hidden: !p, product_id: i.product_id, quantity: i.quantity, unit_cost: i.unit_cost ?? '', discount_percent: i.discount_percent || '' }
       })
-    : [{ text: '', product_id: '', quantity: 1, unit_cost: '', discount_percent: '' }])
+    : initial.items?.length ? initial.items.map(it => draftItem(it, products)) : [emptyItem()])
 
   const byLabel = new Map(products.map(p => [label(p), p]))
   const setItem = (idx, patch) => setItems(list => list.map((it, i) => i === idx ? { ...it, ...patch } : it))
@@ -527,13 +572,17 @@ function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, o
     setItem(idx, { text, hidden: false, product_id: p?.id || '', ...(p && !items[idx].unit_cost ? { unit_cost: p.cost || '', discount_percent: p.supplier_discount_percent || '' } : {}) })
   }
 
+  // מחיקת השורה היחידה משאירה שורה ריקה, כדי שאפשר יהיה להיפטר ממק״ט שלא קיים
+  const removeItem = idx => setItems(l => l.length > 1 ? l.filter((_, i) => i !== idx) : [emptyItem()])
+  const form = () => ({ supplier_id: supplierId, doc_number: docNumber, doc_date: docDate, notes, status, payment_status: payStatus, paid_amount: paidAmount, paid_at: paidAt, paid_by: payStatus && payStatus !== 'לא שולם' ? paidBy : '', payment_method: payStatus && payStatus !== 'לא שולם' ? method : '', payment_ref: payStatus && payStatus !== 'לא שולם' ? payRef : '', items, updateCost })
+
   const total = items.reduce((a, i) => a + (Number(i.quantity) || 0) * netCost(i), 0)
   const grossTotal = items.reduce((a, i) => a + (Number(i.quantity) || 0) * grossCost(i), 0)
 
   return (
     <div className="overlay" onClick={e => { if (e.target === e.currentTarget) onCancel() }}>
       <div className="modal wide" style={{ maxWidth: 900 }}>
-        <h2>{initial.id ? `עריכת תעודה ${initial.doc_number || ''}` : 'תעודה חדשה'}</h2>
+        <h2>{initial.id ? `עריכת תעודה ${initial.doc_number || ''}` : initial.draftId ? `טיוטה ${initial.doc_number || ''}` : 'תעודה חדשה'}</h2>
         <div className="fields-grid cols-4">
           <div className="field"><label>ספק</label>
             <select value={supplierId} onChange={e => setSupplierId(e.target.value)}>
@@ -576,10 +625,12 @@ function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, o
 
         <datalist id="receipt-products">{products.map(p => <option key={p.id} value={label(p)} />)}</datalist>
         <table className="data-table">
-          <thead><tr><th style={{ width: '55%' }}>מוצר (מק״ט / שם)</th><th>כמות</th><th>מחיר מקורי (לפני מע״מ)</th><th>הנחה %</th><th>מחיר שהתקבל</th><th>סה״כ שורה</th><th>שורה כולל מע״מ</th><th>אחוז הנחה שהתקבל</th><th /></tr></thead>
+          <thead><tr><th /><th style={{ width: '55%' }}>מוצר (מק״ט / שם)</th><th>כמות</th><th>מחיר מקורי (לפני מע״מ)</th><th>הנחה %</th><th>מחיר שהתקבל</th><th>סה״כ שורה</th><th>שורה כולל מע״מ</th><th>אחוז הנחה שהתקבל</th></tr></thead>
           <tbody>
             {items.map((it, idx) => (
               <tr key={idx} style={{ cursor: 'default' }}>
+                <td style={{ paddingInline: 6 }}><button type="button" className="btn btn-danger" aria-label={`מחיקת שורה ${idx + 1}`} title="מחיקת השורה"
+                  style={{ borderRadius: 8, padding: '4px 10px' }} onClick={() => removeItem(idx)}>✕</button></td>
                 <td>
                   <input type="text" list="receipt-products" value={it.text} placeholder="הקלד מק״ט או שם"
                     onChange={e => pick(idx, e.target.value)} style={{ width: '100%' }} />
@@ -600,14 +651,12 @@ function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, o
                 <td>{money((Number(it.quantity) || 0) * netCost(it))}</td>
                 <td><b>{money(withVat((Number(it.quantity) || 0) * netCost(it)))}</b></td>
                 <td className="pos"><b>{grossCost(it) > 0 ? pct(grossCost(it), netCost(it)) : '—'}</b></td>
-                <td><button type="button" className="btn-ghost" style={{ border: 'none', borderRadius: 8, padding: '4px 10px' }}
-                  onClick={() => setItems(l => l.length > 1 ? l.filter((_, i) => i !== idx) : l)}>✕</button></td>
               </tr>
             ))}
           </tbody>
         </table>
         <button type="button" className="btn-add" style={{ marginTop: 10 }}
-          onClick={() => setItems(l => [...l, { text: '', product_id: '', quantity: 1, unit_cost: '', discount_percent: '' }])}>+ שורה</button>
+          onClick={() => setItems(l => [...l, emptyItem()])}>+ שורה</button>
 
         <div className="summary-row" style={{ marginTop: 14 }}>
           <div className="summary-card"><span>אחוז הנחה ממוצע על התעודה (משוקלל)</span><b className="pos">{pct(grossTotal, total)}</b></div>
@@ -624,9 +673,10 @@ function ReceiptModal({ initial, products, suppliers, error, onCancel, onSave, o
         )}
         {error && <div className="err-inline" style={{ marginTop: 12 }}>{error}</div>}
         <div className="modal-actions">
-          {onDelete && <button className="btn btn-danger" onClick={onDelete}>מחיקת תעודה</button>}
+          {onDelete && <button className="btn btn-danger" onClick={onDelete}>{initial.id ? 'מחיקת תעודה' : 'מחיקת טיוטה'}</button>}
           <button className="btn btn-ghost" onClick={onCancel}>ביטול</button>
-          <button className="btn btn-primary" onClick={() => onSave({ supplier_id: supplierId, doc_number: docNumber, doc_date: docDate, notes, status, payment_status: payStatus, paid_amount: paidAmount, paid_at: paidAt, paid_by: payStatus && payStatus !== 'לא שולם' ? paidBy : '', payment_method: payStatus && payStatus !== 'לא שולם' ? method : '', payment_ref: payStatus && payStatus !== 'לא שולם' ? payRef : '', items, updateCost })}>{initial.id ? 'שמירת שינויים' : status === 'סופק' ? 'קליטה למלאי' : 'שמירת הזמנה'}</button>
+          {onSaveDraft && <button className="btn btn-ghost" onClick={() => onSaveDraft(form())}>שמירה כטיוטה</button>}
+          <button className="btn btn-primary" onClick={() => onSave(form())}>{initial.id ? 'שמירת שינויים' : status === 'סופק' ? 'קליטה למלאי' : 'שמירת הזמנה'}</button>
         </div>
       </div>
     </div>
