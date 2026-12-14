@@ -465,6 +465,8 @@ main{ flex:1; min-width:0; padding:24px 28px; background:var(--main-bg); }
 .cmp-thumb.thumb-sm{ width:40px; height:40px; border-radius:8px; }
 .line-cell{ display:flex; align-items:flex-start; gap:10px; }
 .line-cell.mid{ align-items:center; }
+.swap-tag{ display:inline-block; margin-bottom:4px; background:var(--violet-soft); color:var(--violet); border-radius:999px; font-size:11.5px; font-weight:700; padding:1px 8px; white-space:nowrap; }
+.data-table td.eng-cell .swap-tag{ background:#fff; color:#000; }
 
 /* מלאי אצל הספק + הודעות חשובות */
 .sup-stock{ display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:700; white-space:nowrap; background:var(--line); color:var(--ink-soft); }

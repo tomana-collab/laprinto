@@ -17,12 +17,13 @@ import ProfitCalc from './pages/ProfitCalc'
 import Shipments from './pages/Shipments'
 import Sidebar from './components/Sidebar'
 import JobAlert from './components/JobAlert'
+import SwapCalc from './pages/SwapCalc'
 import Bell from './components/Bell'
 import GenericModule from './modules/GenericModule'
 import { MODULES } from './modules/moduleConfigs'
 import { NavProvider } from './contexts/NavContext'
 
-const PAGES = ['dashboard', 'settings', 'bundles', 'receipts', 'ledger', 'inventory', 'competitors', 'restock', 'notifications', 'calculator', 'shipments', 'monthly']
+const PAGES = ['dashboard', 'settings', 'bundles', 'receipts', 'ledger', 'inventory', 'competitors', 'restock', 'notifications', 'calculator', 'shipments', 'monthly', 'swap']
 const isPage = k => PAGES.includes(k) || !!MODULES[k]
 
 // הדף הפעיל נשמר ב-hash של ה-URL, כך שרענון (או חזרה אחורה) נשארים על אותו דף
@@ -87,6 +88,7 @@ export default function App() {
           : active === 'competitors' ? <Competitors />
           : active === 'notifications' ? <Notifications />
           : active === 'calculator' ? <ProfitCalc />
+          : active === 'swap' ? <SwapCalc />
           : active === 'shipments' ? <Shipments />
           : <GenericModule key={active} config={MODULES[active]} focusId={focus?.module === active ? focus.id : null} />}
       </main>

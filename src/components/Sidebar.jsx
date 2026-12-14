@@ -7,7 +7,7 @@ import Logo from './Logo'
 
 // הנה״ח: קליטת תעודות (כולל הוצאות כלליות), ספקים (פרטים, יתרות, כרטסת ותשלומים) ומחשבון רווח
 const BOOK_GROUP = ['monthly', 'receipts', 'ledger', 'calculator']
-const STOCK_GROUP = ['inventory', 'products', 'competitors', 'restock']
+const STOCK_GROUP = ['inventory', 'products', 'competitors', 'restock', 'swap']
 const DEV_GROUP = ['tasks', 'ideas', 'opportunities', 'trends']
 
 export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
@@ -46,6 +46,7 @@ export default function Sidebar({ active, onSelect, mobileOpen, onClose }) {
     receipts: { icon: '📥', label: 'קליטת תעודות' },
     ledger: { icon: '🏢', label: 'ספקים' },
     calculator: { icon: '🧮', label: 'מחשבון רווח' },
+    swap: { icon: '🔁', label: 'מחשבון החלפות' },
     shipments: { icon: '🚚', label: 'משלוחים' },
   }
   // 'notifications' (הודעות מבדיקת מלאי הספק) הוסר מהתפריט: מלאי אצל הספק לא מוצג בפורטל

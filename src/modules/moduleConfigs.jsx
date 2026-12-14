@@ -1,6 +1,7 @@
 import { engravingText } from '../lib/orders'
 import ReadyButton from '../components/ReadyButton'
 import ProductImg from '../components/ProductImg'
+import ReplacedTag from '../components/ReplacedTag'
 // כל מודול מוגדר כאן: שם טבלה ב-Supabase, השדות שלו, ועמודות הטבלה בתצוגה.
 // כדי להוסיף מודול חדש בעתיד — רק מוסיפים בלוק כאן, אין צורך בקוד UI נוסף.
 
@@ -464,7 +465,7 @@ export const MODULES = {
         // יש חריטה (גם רק באחד המוצרים בהזמנה): התא בצהוב מרקר עם כיתוב שחור. מוצר שסומן "לא לספק" לא נספר
         cellClass: row => row.lines.some(l => l.has_engraving && !l.not_supplied) ? 'eng-cell' : '',
         // בלי סימון "לא לספק" ברשימה: הוא מופיע רק בחלון ההזמנה ובפירוט שנפתח מתחת לשורה
-        render: (row, nav, extra, ui) => <>{needsCost(row) && <div className="need-cost-note">חסר מחיר קניה</div>}{row.lines.length === 1
+        render: (row, nav, extra, ui) => <>{needsCost(row) && <div className="need-cost-note">חסר מחיר קניה</div>}<ReplacedTag lines={row.lines} />{row.lines.length === 1
           ? <div className="line-cell mid"><ProductImg small src={row.lines[0].products?.image_url} /><div>{row.lines[0].is_promo && <span className="sup-stock" title="קד״מ: ללא חיוב, יורד מהמלאי" style={{ marginInlineEnd: 6 }}>🎁 קד״מ</span>}<OneLine main={lineLabel(row.lines[0])} count={1} tip={lineLabel(row.lines[0])} pen={row.has_engraving} /></div></div>
           : <button type="button" className={`order-multi ${ui?.expanded ? 'on' : ''}`} title="לחץ לפירוט המוצרים והמלאי" onClick={e => { e.stopPropagation(); ui?.toggle() }}>
               {row.has_engraving && '✒️ '}{liveCount(row) === 1 ? '1 מוצר' : `${liveCount(row)} מוצרים`} {ui?.expanded ? '▴' : '▾'}

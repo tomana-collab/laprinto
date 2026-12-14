@@ -7,6 +7,7 @@ import { calcProduct, FREE_SHIP_OVER, calcOrder, receiptsTotalNoVat, replacedLin
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import ProductImg from '../components/ProductImg'
+import ReplacedTag from '../components/ReplacedTag'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
 import ProductStock from '../components/ProductStock'
 import BundleModal from '../components/BundleModal'
@@ -738,7 +739,7 @@ function OrderLines({ order, onChanged }) {
             return (
               <Fragment key={l.id}>
               <tr style={{ cursor: 'default' }}>
-                <td className={l.has_engraving && !l.not_supplied ? 'eng-cell' : undefined}><div className="line-cell"><ProductImg small src={l.products?.image_url} /><div style={{ flex: 1 }}>{l.product_id
+                <td className={l.has_engraving && !l.not_supplied ? 'eng-cell' : undefined}><div className="line-cell"><ProductImg small src={l.products?.image_url} /><div style={{ flex: 1 }}><ReplacedTag lines={[l]} />{l.product_id
                   ? <a href="#" className={l.not_supplied ? 'ns-name' : ''} onClick={e => { e.preventDefault(); nav.openRecord('products', l.product_id) }}>{name}</a>
                   : <span className={l.not_supplied ? 'ns-name' : ''}>{name}</span>}{l.not_supplied && <span className="sup-stock sup-out_of_stock" style={{ marginInlineStart: 8 }} title={replaced.has(l.id) ? 'הוחלף במוצר אחר: המכירה עברה למוצר המחליף' : undefined}>{replaced.has(l.id) ? 'הוחלף' : 'לא לספק'}</span>}{l.manual_line && (l.replaces_line_id
                     ? <span className="sup-stock" style={{ marginInlineStart: 8 }} title="מחליף מוצר אחר בהזמנה: מחיר המכירה נמשך מהמוצר שהוחלף">מוצר מחליף</span>
