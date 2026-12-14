@@ -626,7 +626,7 @@ function OrderPanel({ order, onChanged }) {
       {order.merged_orders && <MergedBanner order={order} onChanged={onChanged} />}
       {order.wc_order_id && <OrderDetails order={order} />}
       <OrderLines order={order} onChanged={onChanged} />
-      <OrderBreakdown order={order} />
+      <OrderBreakdown order={order} onChanged={onChanged} />
     </>
   )
 }
@@ -855,17 +855,13 @@ function AddFreeProduct({ order, onChanged, replace, onDone }) {
   const [engText, setEngText] = useState(replace?.has_engraving ? engravingText(replace.engraving) : '')
   // הווריאציה לא מועתקת: למוצר החדש יש צבע / וריאציה משלו (אפשר לכתוב ידנית)
   const [varText, setVarText] = useState('')
-  // בהחלפה: הכסף (מחיר לפני קופון והנחת הקופון) מועתק ממה שהלקוח שילם בפועל באתר על המוצר שהוחלף,
+  // בהחלפה: הכסף (מחיר לפני קופון והנחת הקופון) הוא מה שהלקוח שילם בפועל באתר על המוצר שהוחלף, ולא מוקלד ידנית,
   // כדי שסכומי ההזמנה יישארו זהים לאתר. העלות נמשכת מהמוצר החדש
   const r2 = n => Math.round(n * 100) / 100
-  const [unitBefore, setUnitBefore] = useState(() => replace
-    ? r2(((Number(replace.price) || 0) * (Number(replace.quantity) || 0) + (Number(replace.discount_amount) || 0)) / (Number(replace.quantity) || 1)) : 0)
-  const [discMode, setDiscMode] = useState('ils')
-  const [discVal, setDiscVal] = useState(replace ? Number(replace.discount_amount) || 0 : 0)
   const nQty = Number(qty) || 0
-  const lineBefore = r2((Number(unitBefore) || 0) * nQty)
-  const coupon = r2(discMode === 'pct' ? lineBefore * (Number(discVal) || 0) / 100 : Number(discVal) || 0)
-  const lineSale = r2(lineBefore - coupon)
+  const coupon = replace ? r2(Number(replace.discount_amount) || 0) : 0
+  const lineSale = replace ? r2((Number(replace.price) || 0) * (Number(replace.quantity) || 0)) : 0
+  const lineBefore = r2(lineSale + coupon)
   const lineCostNew = picked && !picked.custom && picked.cost !== null ? r2(picked.cost * nQty) : null
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -901,7 +897,6 @@ function AddFreeProduct({ order, onChanged, replace, onDone }) {
     if (custom && !picked.name.trim()) { setErr('כתוב מה להוסיף להזמנה'); return }
     const n = Number(qty)
     if (!(n > 0)) { setErr('כמות חייבת להיות גדולה מ-0'); return }
-    if (replace && (!(Number(unitBefore) >= 0) || coupon < 0 || coupon > lineBefore)) { setErr('המחיר או ההנחה לא תקינים (ההנחה חייבת להיות בין 0 למחיר לפני ההנחה)'); return }
     setBusy(true); setErr('')
     const t = (order.lines || [order]).find(l => !l.manual_line) || first
     const { error } = await supabase.from('orders').insert({
@@ -971,14 +966,8 @@ function AddFreeProduct({ order, onChanged, replace, onDone }) {
           <label className="free-field">וריאציה / פרטים נוספים
             <textarea rows={2} value={varText} onChange={e => setVarText(e.target.value)} placeholder="לדוגמה: צבע: שקוף רוזגולד" />
           </label>
-          <div className="free-row">
-            <label title="כפי ששולם באתר על המוצר שהוחלף, לפני קופון">מחיר באתר ליחידה, כפי ששולם (₪) <input type="number" min="0" step="0.01" style={{ width: 100 }} value={unitBefore} onChange={e => setUnitBefore(e.target.value)} /></label>
-            <label>הנחת קופון <input type="number" min="0" step="0.01" style={{ width: 90 }} value={discVal} onChange={e => setDiscVal(e.target.value)} />
-              <select value={discMode} onChange={e => { setDiscMode(e.target.value); setDiscVal(0) }}><option value="ils">₪</option><option value="pct">%</option></select>
-            </label>
-          </div>
           <div className="cmp-sub">
-            מחיר מכירה: <b>₪{lineSale}</b> (מחיר באתר ₪{lineBefore}, הנחת קופון ₪{coupon}){picked && !picked.custom && Number(picked.price) !== Number(unitBefore) && <> · המחיר של המוצר החדש באתר היום: ₪{picked.price} (לידיעה בלבד)</>}
+            מחיר מכירה, כפי ששולם באתר: <b>₪{lineSale}</b>{coupon > 0 && <> (לפני קופון ₪{lineBefore}, הנחת קופון ₪{coupon})</>}{picked && !picked.custom && nQty > 0 && r2(picked.price * nQty) !== lineBefore && <> · המחיר של המוצר החדש באתר היום: ₪{picked.price} (לידיעה בלבד, לא נספר)</>}
             {' · '}עלות מהפורטל (ללא מע״מ): {picked?.custom ? '₪0 (טקסט חופשי)' : !picked ? 'בחר מוצר' : lineCostNew === null ? 'לא הוזנה עלות למוצר' : `₪${lineCostNew}`}
             {lineCostNew !== null && picked && !picked.custom && <> · רווח לפני משלוח ועמלה: <b className={noVat(lineSale) - lineCostNew >= 0 ? 'pos' : 'neg'}>₪{r2(noVat(lineSale) - lineCostNew)} ללא מע״מ</b></>}
           </div>
@@ -1004,8 +993,20 @@ function AddFreeProduct({ order, onChanged, replace, onDone }) {
 }
 
 // חישוב הרווח שלב אחר שלב, כולל הנחת הקופון שהלקוח קיבל
-function OrderBreakdown({ order }) {
+function OrderBreakdown({ order, onChanged }) {
   const c = calcOrder(order)
+  // מוצרים מחליפים שהסכום שלהם שונה ממה ששולם באתר על המוצר שהוחלף
+  const lines = order.lines || [order]
+  const wrong = lines.map(l => ({ l, orig: l.replaces_line_id && lines.find(x => x.id === l.replaces_line_id) }))
+    .filter(x => x.orig && (Math.abs(Number(x.l.total_amount) - Number(x.orig.total_amount)) > 0.05 || Math.abs((Number(x.l.discount_amount) || 0) - (Number(x.orig.discount_amount) || 0)) > 0.05))
+  async function fixReplacements() {
+    if (!window.confirm(wrong.map(x => `${x.l.products?.name || x.l.product_name}: ₪${x.l.total_amount} ← ₪${x.orig.total_amount}`).join('\n') + '\n\nלעדכן לפי מה ששולם באתר?')) return
+    for (const { l, orig } of wrong) {
+      const { error } = await supabase.from('orders').update({ price: Math.round(Number(orig.total_amount) / (Number(l.quantity) || 1) * 100) / 100, discount_amount: Number(orig.discount_amount) || 0 }).eq('id', l.id)
+      if (error) { window.alert('העדכון נכשל: ' + error.message); break }
+    }
+    onChanged?.()
+  }
   // בדיקה שהסכומים זהים לאתר: מוצרים + משלוח = סה"כ ההזמנה באתר
   const siteTotal = order.wc_order_id && order.order_total != null ? Number(order.order_total) : null
   const mismatch = siteTotal !== null && Math.abs(siteTotal - c.paid) > 0.05
@@ -1017,7 +1018,8 @@ function OrderBreakdown({ order }) {
   const hr = <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '6px 0' }} />
   return (
     <div className="summary-card" style={{ display: 'block', margin: '12px 0', maxWidth: 560 }}>
-      {mismatch && <div className="err-inline" style={{ marginBottom: 8 }}>⚠️ הסכומים לא תואמים לאתר: מוצרים ₪{c.sale} + משלוח ₪{c.shipping} = ₪{c.paid}, ובאתר שולם ₪{siteTotal}. בדוק את המחיר וההנחה בשורות.</div>}
+      {mismatch && <div className="err-inline" style={{ marginBottom: 8 }}>⚠️ הסכומים לא תואמים לאתר: מוצרים ₪{c.sale} + משלוח ₪{c.shipping} = ₪{c.paid}, ובאתר שולם ₪{siteTotal}. בדוק את המחיר וההנחה בשורות.
+        {wrong.length > 0 && <div style={{ marginTop: 6 }}><button type="button" className="btn-add" onClick={fixReplacements}>תיקון המוצר המחליף לפי מה ששולם באתר</button></div>}</div>}
       {row(`סכום ששולם${c.shipping > 0 ? ` (כולל משלוח ₪${c.shipping})` : ''}`, `₪${c.paid}`, '', true)}
       {hr}
       {row('מוצרים (לפני הנחה)', `₪${c.before}`)}
