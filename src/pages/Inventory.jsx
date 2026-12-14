@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import ProductImg from '../components/ProductImg'
 import { useNav } from '../contexts/NavContext'
 import { useSort, sortRows, SortTh } from '../lib/sort'
 import { useLiveReload } from '../lib/useLive'
@@ -57,7 +58,7 @@ export default function Inventory() {
   async function load() {
     setError('')
     const [p, s, ri, mg] = await Promise.all([
-      supabase.from('products').select('id, name, sku, category, subcategory, wc_categories, cost_after_discount, price, opening_stock, stock_min, wc_product_id, wc_parent_id, suppliers(name)').order('name'),
+      supabase.from('products').select('id, name, sku, image_url, category, subcategory, wc_categories, cost_after_discount, price, opening_stock, stock_min, wc_product_id, wc_parent_id, suppliers(name)').order('name'),
       supabase.from('product_stock').select('*'),
       supabase.from('stock_receipt_items').select('product_id, quantity, unit_cost, discount_percent, stock_receipts(status, doc_date, created_at)'),
       supabase.from('product_merges').select('from_product_id'), // מוצרים שאוחדו למוצר אחר: לא מוצגים, הכמויות שלהם נספרות במוצר שאליו אוחדו
@@ -252,7 +253,7 @@ export default function Inventory() {
               const s = status(r)
               return (
                 <tr key={r.id} onClick={countMode ? undefined : () => setCounting(r)} style={countMode ? { cursor: 'default' } : undefined}>
-                  <td><a href="#" onClick={e => { e.preventDefault(); e.stopPropagation(); openRecord('products', r.id) }}>{r.name}</a></td>
+                  <td><div className="line-cell mid"><ProductImg src={r.image_url} /><a href="#" onClick={e => { e.preventDefault(); e.stopPropagation(); openRecord('products', r.id) }}>{r.name}</a></div></td>
                   <td><b className={s.cls}>{num(r.stock)}</b></td>
                   <td><b>{num(r.sold_total)}</b></td>
                   <td>{num(r.received)}</td>

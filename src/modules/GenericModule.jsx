@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { calcProduct, FREE_SHIP_OVER, calcOrder, receiptsTotalNoVat, replacedLineIds, giveawayLineIds, noVat, expenseNoVat, expensesInRange, SUPPLIER_RETURN, returnsInRange, returnNet, WHOLESALE, calcWholesale, wholesaleDay } from '../lib/pricing'
 import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
+import ProductImg from '../components/ProductImg'
 import { groupOrders, engravingText, variationText } from '../lib/orders'
 import ProductStock from '../components/ProductStock'
 import BundleModal from '../components/BundleModal'
@@ -737,7 +738,7 @@ function OrderLines({ order, onChanged }) {
             return (
               <Fragment key={l.id}>
               <tr style={{ cursor: 'default' }}>
-                <td className={l.has_engraving && !l.not_supplied ? 'eng-cell' : undefined}>{l.product_id
+                <td className={l.has_engraving && !l.not_supplied ? 'eng-cell' : undefined}><div className="line-cell"><ProductImg small src={l.products?.image_url} /><div style={{ flex: 1 }}>{l.product_id
                   ? <a href="#" className={l.not_supplied ? 'ns-name' : ''} onClick={e => { e.preventDefault(); nav.openRecord('products', l.product_id) }}>{name}</a>
                   : <span className={l.not_supplied ? 'ns-name' : ''}>{name}</span>}{l.not_supplied && <span className="sup-stock sup-out_of_stock" style={{ marginInlineStart: 8 }} title={replaced.has(l.id) ? 'הוחלף במוצר אחר: המכירה עברה למוצר המחליף' : undefined}>{replaced.has(l.id) ? 'הוחלף' : 'לא לספק'}</span>}{l.manual_line && (l.replaces_line_id
                     ? <span className="sup-stock" style={{ marginInlineStart: 8 }} title="מחליף מוצר אחר בהזמנה: מחיר המכירה נמשך מהמוצר שהוחלף">מוצר מחליף</span>
@@ -756,7 +757,7 @@ function OrderLines({ order, onChanged }) {
                       {!l.has_engraving && engSource(l) && <> · <button type="button" className="link-btn" title="מעתיק את החריטה מהמוצר האחר בהזמנה" onClick={() => saveEngraving(l, engravingText(engSource(l).engraving))}>העתק חריטה מ-{engSource(l).products?.name || engSource(l).product_name}</button></>}
                     </>
                   )}
-                </div></td>
+                </div></div></div></td>
                 <td>{l.sku && href ? <a href={href} target="_blank" rel="noreferrer">{l.sku}</a> : (l.sku || '—')}</td>
                 <td>{l.quantity}</td>
                 <td>{stockCell(l)}</td>

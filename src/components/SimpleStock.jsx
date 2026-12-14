@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { useLiveReload } from '../lib/useLive'
+import ProductImg from './ProductImg'
 import { useNav } from '../contexts/NavContext'
 import { inCategory } from '../lib/category'
 import { useSort, sortRows, SortTh } from '../lib/sort'
@@ -16,9 +17,9 @@ const norm = s => String(s || '').trim().toUpperCase()
 
 export async function loadSimpleStock() {
   const [ri, or, op, wo] = await Promise.all([
-    supabase.from('stock_receipt_items').select('quantity, product_id, products(name, sku, category, subcategory, wc_categories, price, cost_with_vat), stock_receipts(status)'),
-    supabase.from('orders').select('sku, product_id, quantity, wc_status, not_supplied, products(name, sku, category, subcategory, wc_categories, price, cost_with_vat)'),
-    supabase.from('products').select('id, name, sku, category, subcategory, wc_categories, price, cost_with_vat, opening_stock').neq('opening_stock', 0),
+    supabase.from('stock_receipt_items').select('quantity, product_id, products(name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat), stock_receipts(status)'),
+    supabase.from('orders').select('sku, product_id, quantity, wc_status, not_supplied, products(name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat)'),
+    supabase.from('products').select('id, name, sku, image_url, category, subcategory, wc_categories, price, cost_with_vat, opening_stock').neq('opening_stock', 0),
     supabase.from('stock_writeoffs').select('quantity, product_id, products(sku)'),
   ])
   if (wo.error) throw wo.error
@@ -30,14 +31,14 @@ export async function loadSimpleStock() {
     if ((i.stock_receipts?.status || 'סופק') !== 'סופק') continue
     const k = norm(i.products?.sku)
     if (!k) continue
-    const e = map.get(k) || { sku: i.products.sku, name: i.products.name, category: i.products.category, subcategory: i.products.subcategory, wc_categories: i.products.wc_categories, price: Number(i.products.price) || 0, cost: Number(i.products.cost_with_vat) || 0, product_id: i.product_id, received: 0, sold: 0, adjust: 0 }
+    const e = map.get(k) || { sku: i.products.sku, name: i.products.name, image_url: i.products.image_url, category: i.products.category, subcategory: i.products.subcategory, wc_categories: i.products.wc_categories, price: Number(i.products.price) || 0, cost: Number(i.products.cost_with_vat) || 0, product_id: i.product_id, received: 0, sold: 0, adjust: 0 }
     e.received += Number(i.quantity) || 0
     map.set(k, e)
   }
   // תיקון מספירת מלאי — גם למוצר שאף פעם לא נקלט בתעודה (למשל סחורה שהייתה לפני התעודות)
   for (const p of op.data || []) {
     const k = norm(p.sku) || 'ID:' + p.id
-    const e = map.get(k) || { sku: p.sku || '', name: p.name, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, product_id: p.id, received: 0, sold: 0, adjust: 0 }
+    const e = map.get(k) || { sku: p.sku || '', name: p.name, image_url: p.image_url, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, product_id: p.id, received: 0, sold: 0, adjust: 0 }
     e.adjust += Number(p.opening_stock) || 0
     map.set(k, e)
   }
@@ -51,7 +52,7 @@ export async function loadSimpleStock() {
     let e = map.get(k)
     if (!e && o.products) {
       const p = o.products
-      e = { sku: p.sku || '', name: p.name, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, product_id: o.product_id, received: 0, sold: 0, adjust: 0 }
+      e = { sku: p.sku || '', name: p.name, image_url: p.image_url, category: p.category, subcategory: p.subcategory, wc_categories: p.wc_categories, price: Number(p.price) || 0, cost: Number(p.cost_with_vat) || 0, product_id: o.product_id, received: 0, sold: 0, adjust: 0 }
       map.set(k, e)
     }
     if (e) e.sold += Number(o.quantity) || 0
@@ -139,7 +140,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             {shown.length === 0 && <tr><td className="empty-col" colSpan={8 + (hasAdjust ? 1 : 0) + (hasWriteoff ? 1 : 0) + (all ? 1 : 0)}>אין מוצרים במלאי</td></tr>}
             {sorted.map(r => (
               <tr key={r.sku} style={{ cursor: 'default' }}>
-                <td><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.name}</a></td>
+                <td><div className="line-cell mid"><ProductImg src={r.image_url} /><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.name}</a></div></td>
                 <td><b className={r.stock < 0 ? 'neg' : ''}>{r.stock}</b></td>
                 <td>{r.sold}</td>
                 <td>{r.received}</td>

@@ -1,5 +1,6 @@
 import { engravingText } from '../lib/orders'
 import ReadyButton from '../components/ReadyButton'
+import ProductImg from '../components/ProductImg'
 // כל מודול מוגדר כאן: שם טבלה ב-Supabase, השדות שלו, ועמודות הטבלה בתצוגה.
 // כדי להוסיף מודול חדש בעתיד — רק מוסיפים בלוק כאן, אין צורך בקוד UI נוסף.
 
@@ -217,12 +218,7 @@ export const MODULES = {
       // תמונת המוצר הראשית מ-WooCommerce (products.image_url) לצד השם
       { key: 'name', label: 'שם מוצר', render: row => (
         <div className="prod-cell">
-          <div className="cmp-thumb">
-            {/^https:\/\//i.test(row.image_url || '')
-              ? <img src={row.image_url} alt="" width="52" height="52" loading="lazy" decoding="async" referrerPolicy="no-referrer"
-                  onError={e => { e.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'thumb-empty', textContent: '📦' })) }} />
-              : <span className="thumb-empty">📦</span>}
-          </div>
+          <ProductImg src={row.image_url} />
           <span>{row.name}</span>
         </div>
       ) },
@@ -327,7 +323,7 @@ export const MODULES = {
     label: 'הזמנות',
     icon: '🧾',
     // מביא גם את המוצר (שם/קישור/עלות) ואת מי שקיבל דרך ה-foreign keys
-    selectQuery: '*, products(name, product_url, wc_product_id, cost_with_vat, extra_expenses), team_members(full_name)',
+    selectQuery: '*, products(name, image_url, product_url, wc_product_id, cost_with_vat, extra_expenses), team_members(full_name)',
     orderBy: 'order_date',
     // שורות פריט של אותה הזמנת אתר מאוחדות להזמנה אחת (src/lib/orders.js); חלון העריכה רחב על כל הדף
     groupOrders: true,
@@ -469,7 +465,7 @@ export const MODULES = {
         cellClass: row => row.lines.some(l => l.has_engraving && !l.not_supplied) ? 'eng-cell' : '',
         // בלי סימון "לא לספק" ברשימה: הוא מופיע רק בחלון ההזמנה ובפירוט שנפתח מתחת לשורה
         render: (row, nav, extra, ui) => <>{needsCost(row) && <div className="need-cost-note">חסר מחיר קניה</div>}{row.lines.length === 1
-          ? <>{row.lines[0].is_promo && <span className="sup-stock" title="קד״מ: ללא חיוב, יורד מהמלאי" style={{ marginInlineEnd: 6 }}>🎁 קד״מ</span>}<OneLine main={lineLabel(row.lines[0])} count={1} tip={lineLabel(row.lines[0])} pen={row.has_engraving} /></>
+          ? <div className="line-cell mid"><ProductImg small src={row.lines[0].products?.image_url} /><div>{row.lines[0].is_promo && <span className="sup-stock" title="קד״מ: ללא חיוב, יורד מהמלאי" style={{ marginInlineEnd: 6 }}>🎁 קד״מ</span>}<OneLine main={lineLabel(row.lines[0])} count={1} tip={lineLabel(row.lines[0])} pen={row.has_engraving} /></div></div>
           : <button type="button" className={`order-multi ${ui?.expanded ? 'on' : ''}`} title="לחץ לפירוט המוצרים והמלאי" onClick={e => { e.stopPropagation(); ui?.toggle() }}>
               {row.has_engraving && '✒️ '}{liveCount(row) === 1 ? '1 מוצר' : `${liveCount(row)} מוצרים`} {ui?.expanded ? '▴' : '▾'}
             </button>}</>,
