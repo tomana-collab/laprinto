@@ -1,49 +1,49 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { calcProduct, calcOrder, noVat, unitCostAtSale, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
+import { calcOrder, lineCost, unitCostAtSale, giveawayLineIds, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
+import { simulate } from '../lib/swap'
 import { groupOrders } from '../lib/orders'
 import { formatDate } from '../lib/format'
 import { inCategory, categoryOptions } from '../lib/category'
 import ProductImg from '../components/ProductImg'
 
-// מחשבון החלפות: הלקוח כבר שילם על מוצר, ומחפשים לו תחליף. המכירה נשארת מה ששולם, ומשתנה רק העלות.
-// הרווח ליחידה באותה נוסחה כמו ברווחיות המוצרים (lib/pricing), ללא מע״מ, בלי משלוח ללקוח (זהה בשני המוצרים)
+// מחשבון החלפות (הדמיה בלבד, לא נשמר כלום): מה הוזמן מול מה שנשלח במקום. כסף ההזמנה נשאר, משתנות העלויות
 const r2 = n => Math.round(n * 100) / 100
 const ils = n => `₪${r2(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })}`
 const signed = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${ils(Math.abs(n))}`
-const profitAt = (p, paid) => p.cost === null ? null : calcProduct({ cost: p.cost, extra_expenses: p.extra, price: paid }).profit
+const cls = n => n < 0 ? 'neg' : 'pos'
 const RANGES = [['10', 'מחיר דומה: עד 10% הפרש'], ['20', 'עד 20% הפרש'], ['40', 'עד 40% הפרש'], ['', 'כל המחירים']]
+const ORDER_COLS = '*, products(name, image_url, cost_with_vat, extra_expenses)'
+let seq = 0
+const newRow = (patch = {}) => ({ key: `r${++seq}`, product: null, qty: 1, paid: '', line: null, ...patch })
+const unitCost = p => p.costWithVat > 0 ? r2(p.costWithVat / (1 + VAT_RATE) + p.extra) : null
+const nameOf = l => l.products?.name || l.product_name || '—'
 
-function Picker({ label, products, picked, onPick }) {
+function ProductPick({ products, product, onPick, note }) {
   const [q, setQ] = useState('')
   const needle = q.trim().toLowerCase()
   const matches = needle ? products.filter(p => p.name.toLowerCase().includes(needle) || p.sku.toLowerCase().includes(needle)).slice(0, 8) : []
-  return (
-    <div className="field">
-      <label>{label}</label>
-      {picked ? (
-        <div className="free-picked">
-          <div className="line-cell mid"><ProductImg src={picked.image} /><span>{picked.name}{picked.sku ? ` · ${picked.sku}` : ''}</span></div>
-          <button type="button" className="link-btn" onClick={() => onPick(null)}>נקה</button>
-        </div>
-      ) : (
-        <>
-          <input placeholder="חפש מוצר לפי שם או מק״ט" value={q} onChange={e => setQ(e.target.value)} />
-          {matches.map(p => (
-            <button key={p.id} type="button" className="free-option" onClick={() => { setQ(''); onPick(p) }}>
-              {p.name} <span className="cmp-sub">{p.sku} · {ils(p.price)} · מלאי {p.stock}</span>
-            </button>
-          ))}
-          {needle && matches.length === 0 && <div className="cmp-sub">לא נמצא מוצר</div>}
-        </>
-      )}
+  if (product) return (
+    <div className="free-picked">
+      <div className="line-cell mid"><ProductImg small src={product.image} /><span>{product.name}{product.sku ? ` · ${product.sku}` : ''}{note && <div className="cmp-sub">{note}</div>}</span></div>
+      <button type="button" className="link-btn" onClick={() => onPick(null)}>החלף</button>
     </div>
+  )
+  return (
+    <>
+      <input placeholder="חפש מוצר לפי שם או מק״ט" value={q} onChange={e => setQ(e.target.value)} />
+      {matches.map(p => (
+        <button key={p.id} type="button" className="free-option" onClick={() => { setQ(''); onPick(p) }}>
+          <span>{p.name}</span> <span className="cmp-sub">{p.sku} · {ils(p.price)} · מלאי {p.stock}</span>
+        </button>
+      ))}
+      {needle && matches.length === 0 && <div className="cmp-sub">לא נמצא מוצר</div>}
+    </>
   )
 }
 
-// בחירת הזמנה קיימת: לחיצה בשדה פותחת את כל ההזמנות הפתוחות (בטיפול), וחיפוש לפי מספר או שם מוצא גם סגורות. אחר כך בוחרים את המוצר להחלפה
-const ORDER_COLS = '*, products(name, image_url, cost_with_vat, extra_expenses)'
-function OrderPicker({ picked, lineId, onPick }) {
+// בחירת הזמנה קיימת: לחיצה בשדה פותחת את כל ההזמנות הפתוחות (בטיפול), וחיפוש לפי מספר או שם מוצא גם סגורות
+function OrderPicker({ picked, onPick }) {
   const [q, setQ] = useState('')
   const [found, setFound] = useState([])
   const [error, setError] = useState('')
@@ -77,41 +77,27 @@ function OrderPicker({ picked, lineId, onPick }) {
 
   const searching = q.trim().length >= 2
   const list = searching ? found : open ? openOrders || [] : []
-  const nameOf = l => l.products?.name || l.product_name || '—'
-  const liveLines = o => o.lines.filter(l => !l.not_supplied)
   const title = o => `${o.order_number ? `#${o.order_number}` : 'הזמנה ידנית'} · ${o.customer_name || '—'} · ${formatDate(o.order_date)}`
+  if (picked) return (
+    <div className="free-picked">
+      <b>{title(picked)}</b>
+      <button type="button" className="link-btn" onClick={() => { setQ(''); onPick(null) }}>הזמנה אחרת / ידני</button>
+    </div>
+  )
   return (
     <div className="field">
       <label>הזמנה קיימת (לא חובה)</label>
-      {picked ? (
-        <>
-          <div className="free-picked">
-            <span>{title(picked)}</span>
-            <button type="button" className="link-btn" onClick={() => { setQ(''); onPick(null) }}>נקה</button>
-          </div>
-          {liveLines(picked).length > 1 && <div className="cmp-sub">איזה מוצר מחליפים?</div>}
-          {liveLines(picked).length === 0 && <div className="cmp-sub neg">אין בהזמנה מוצר שאפשר להחליף</div>}
-          {liveLines(picked).map(l => (
-            <button key={l.id} type="button" className={`free-option${l.id === lineId ? ' sel' : ''}`} onClick={() => onPick(picked, l)}>
-              {l.id === lineId ? '✓ ' : ''}{nameOf(l)} <span className="cmp-sub">{l.sku} · ×{l.quantity} · שולם {ils(Number(l.total_amount) || 0)}</span>
+      <input placeholder="לחץ לבחירה מההזמנות הפתוחות, או חפש לפי מספר / שם לקוח" value={q} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={e => setQ(e.target.value)} />
+      {error && <div className="err-inline">{error}</div>}
+      {open && !searching && <div className="cmp-sub">{openOrders === null ? 'טוען הזמנות פתוחות…' : openOrders.length ? `${openOrders.length} הזמנות פתוחות` : 'אין הזמנות פתוחות'} · <button type="button" className="link-btn" onClick={() => setOpen(false)}>סגירה</button></div>}
+      {list.length > 0 && (
+        <div className="order-pick-list">
+          {list.map(o => (
+            <button key={o.id} type="button" className="free-option" onClick={() => { setOpen(false); onPick(o) }}>
+              <span>{title(o)}</span> <span className="cmp-sub">{o.lines.map(nameOf).join(' | ')}</span>
             </button>
           ))}
-        </>
-      ) : (
-        <>
-          <input placeholder="לחץ לבחירה מההזמנות הפתוחות, או חפש לפי מספר / שם לקוח" value={q} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={e => setQ(e.target.value)} />
-          {error && <div className="err-inline">{error}</div>}
-          {open && !searching && <div className="cmp-sub">{openOrders === null ? 'טוען הזמנות פתוחות…' : openOrders.length ? `${openOrders.length} הזמנות פתוחות` : 'אין הזמנות פתוחות'} · <button type="button" className="link-btn" onClick={() => setOpen(false)}>סגירה</button></div>}
-          {list.length > 0 && (
-            <div className="order-pick-list">
-              {list.map(o => (
-                <button key={o.id} type="button" className="free-option" onClick={() => { const live = liveLines(o); setOpen(false); onPick(o, live.length === 1 ? live[0] : null) }}>
-                  <span>{title(o)}</span> <span className="cmp-sub">{o.lines.map(nameOf).join(' | ')}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+        </div>
       )}
     </div>
   )
@@ -120,11 +106,11 @@ function OrderPicker({ picked, lineId, onPick }) {
 export default function SwapCalc() {
   const [products, setProducts] = useState(null)
   const [error, setError] = useState('')
-  const [from, setFrom] = useState(null) // המוצר שהלקוח הזמין
-  const [to, setTo] = useState(null) // החלופה
-  const [order, setOrder] = useState(null) // הזמנה קיימת להדמיה
-  const [line, setLine] = useState(null) // השורה שמחליפים בה
-  const [paidInput, setPaidInput] = useState('') // כמה הלקוח שילם ליחידה, כולל מע״מ
+  const [order, setOrder] = useState(null)
+  const [ordered, setOrdered] = useState(() => [newRow()]) // ידני: מה הוזמן
+  const [rows, setRows] = useState(() => [newRow()])       // מה נשלח במקום
+  const [extra, setExtra] = useState('')                   // תוספת מהלקוח (או זיכוי במינוס)
+  const [active, setActive] = useState(null)               // השורה שמציגים לה הצעות
   const [category, setCategory] = useState('')
   const [range, setRange] = useState('20')
   const [inStock, setInStock] = useState(true)
@@ -132,7 +118,7 @@ export default function SwapCalc() {
 
   useEffect(() => {
     Promise.all([
-      supabase.from('products').select('id, name, sku, image_url, price, cost, cost_after_discount, cost_with_vat, extra_expenses, category, subcategory, wc_categories, wc_product_id, wc_parent_id, wc_type, status, wc_removed_at').order('name'),
+      supabase.from('products').select('id, name, sku, image_url, price, cost_with_vat, extra_expenses, category, subcategory, wc_categories, wc_product_id, wc_parent_id, wc_type, status, wc_removed_at').order('name'),
       supabase.from('product_stock').select('product_id, stock'),
       supabase.from('product_merges').select('from_product_id'),
     ]).then(([p, s, m]) => {
@@ -143,134 +129,191 @@ export default function SwapCalc() {
       const merged = new Set(m.data.map(x => x.from_product_id))
       setProducts(p.data.filter(x => !parents.has(x.wc_product_id) && !merged.has(x.id) && x.wc_type !== 'bundle_component').map(x => ({
         id: x.id, name: x.name, sku: x.sku || '', image: x.image_url, price: Number(x.price) || 0, stock: stock.get(x.id) ?? 0,
-        cost: Number(x.cost) > 0 ? Number(x.cost_after_discount) || 0 : null, costWithVat: Number(x.cost_with_vat) || 0, extra: Number(x.extra_expenses) || 0,
+        costWithVat: Number(x.cost_with_vat) || 0, extra: Number(x.extra_expenses) || 0,
         category: x.category, subcategory: x.subcategory, wc_categories: x.wc_categories,
         active: x.status === 'פעיל' && !x.wc_removed_at,
       })))
     })
   }, [])
 
-  function pickFrom(p) {
-    setOrder(null); setLine(null)
-    setFrom(p); setTo(null)
-    setPaidInput(p ? String(p.price || '') : '')
-    setCategory(p ? p.subcategory || p.category || '' : '')
-  }
-
-  // בחירה מהזמנה: המוצר, הסכום ששולם בפועל ליחידה והעלות ביום המכירה
-  function pickOrder(o, l) {
-    if (!o) { pickFrom(null); return }
-    if (!l) { pickFrom(null); setOrder(o); return }
+  // המוצר המקורי של שורת הזמנה: שם, תמונה ועלות כפי שהם בהזמנה
+  const origItem = l => {
     const p = products.find(x => x.id === l.product_id)
-    const unit = unitCostAtSale(l)
-    const item = { ...(p || { id: l.product_id || l.id, stock: 0, price: 0, category: '', subcategory: '' }),
-      name: l.products?.name || l.product_name || '—', sku: p?.sku || l.sku || '', image: l.products?.image_url,
-      cost: unit > 0 ? r2(unit / (1 + VAT_RATE)) : null, extra: Number(l.products?.extra_expenses) || 0 }
-    pickFrom(item)
-    const each = r2((Number(l.total_amount) || 0) / (Number(l.quantity) || 1))
-    setPaidInput(String(each)); setOrder(o); setLine(l)
+    return { ...(p || { id: l.product_id || l.id, stock: 0, price: 0, category: '', subcategory: '' }), orig: true,
+      name: nameOf(l), sku: p?.sku || l.sku || '', image: l.products?.image_url,
+      costWithVat: unitCostAtSale(l), extra: Number(l.products?.extra_expenses) || 0 }
+  }
+  const liveLines = o => o.lines.filter(l => !l.not_supplied)
+  // כמה הלקוח שילם ליחידה על השורה (בהזמנה), להצעות לפי מחיר
+  const paidUnit = l => r2((Number(l.total_amount) || 0) / (Number(l.quantity) || 1))
+
+  function pickOrder(o) {
+    setOrder(o); setExtra(''); setActive(null); setOrdered([newRow()])
+    // מה שנשלח מתחיל כהעתק של ההזמנה, ומשם מחליפים / מוסיפים / מסירים
+    setRows(o ? liveLines(o).map(l => newRow({ product: origItem(l), qty: Number(l.quantity) || 1, line: l })) : [newRow()])
   }
 
-  const paid = Number(paidInput) || 0
-  const fromProfit = from && paid > 0 ? profitAt(from, paid) : null
-  // כמה צריך להוסיף ללקוח (כולל מע״מ) כדי להגיע לאותו רווח
-  const toCharge = diff => Math.ceil(diff / (1 / (1 + VAT_RATE) - CLEARING_RATE))
+  const patch = (set, key, p) => set(list => list.map(r => r.key === key ? { ...r, ...p } : r))
 
+  // מה הוזמן, כהזמנה לחישוב: ההזמנה עצמה, או מה שהוזן ידנית (בלי משלוח)
+  const base = useMemo(() => {
+    if (order) return order
+    const lines = ordered.filter(r => r.product && Number(r.qty) > 0).map(r => ({
+      id: r.key, product_id: r.product.id, quantity: Number(r.qty), total_amount: r2((Number(r.paid) || 0) * Number(r.qty)), cost_at_sale: null,
+      products: { name: r.product.name, cost_with_vat: r.product.costWithVat, extra_expenses: r.product.extra },
+    }))
+    return lines.length ? { lines } : null
+  }, [order, ordered])
+  const now = base ? calcOrder(base) : null
+  const hasNew = !!order || rows.some(r => r.product)
+  const after = base && hasNew ? simulate(base, rows, extra) : null
+  const diff = after && now.profit !== null && after.profit !== null ? r2(after.profit - now.profit) : null
+  // כמה הלקוח צריך להוסיף (כולל מע״מ) כדי לכסות הפרש רווח
+  const toCharge = d => Math.ceil(d / (1 / (1 + VAT_RATE) - CLEARING_RATE))
+
+  // הצעות לשורה שנבחרה: קרובות למה ששולם על המוצר שמוחלף
+  const target = rows.find(r => r.key === active)
+  const refLine = target?.line || (order && liveLines(order)[0])
+  const refPrice = order ? (refLine ? paidUnit(refLine) : 0) : Number((ordered[rows.findIndex(r => r.key === active)] || ordered[0])?.paid) || 0
   const options = useMemo(() => categoryOptions(products || []), [products])
-  const suggestions = useMemo(() => {
-    if (!from || !(paid > 0)) return []
-    return (products || [])
-      .filter(p => p.id !== from.id && p.active && p.price > 0 && inCategory(p, category))
-      .filter(p => !inStock || p.stock > 0)
-      .filter(p => !range || Math.abs(p.price - paid) <= paid * Number(range) / 100)
-      .map(p => ({ ...p, profit: profitAt(p, paid) }))
-      .filter(p => !noLoss || (p.profit !== null && fromProfit !== null && p.profit >= fromProfit))
-      // הקרובים במחיר קודם, ובמחיר זהה: הרווחיים יותר
-      .sort((a, b) => Math.abs(a.price - paid) - Math.abs(b.price - paid) || (b.profit ?? -Infinity) - (a.profit ?? -Infinity))
-  }, [products, from, paid, category, range, inStock, noLoss, fromProfit])
+  const suggestions = !target || !base ? [] : (products || [])
+    .filter(p => p.active && p.price > 0 && inCategory(p, category) && !(target.product?.orig && p.id === target.product.id))
+    .filter(p => !inStock || p.stock > 0)
+    .filter(p => !range || !(refPrice > 0) || Math.abs(p.price - refPrice) <= refPrice * Number(range) / 100)
+    .sort((a, b) => Math.abs(a.price - refPrice) - Math.abs(b.price - refPrice))
+    .map(p => ({ ...p, result: simulate(base, rows.map(r => r.key === active ? { ...r, product: p } : r), extra) }))
+    .filter(p => !noLoss || (p.result.profit !== null && now.profit !== null && p.result.profit >= now.profit))
+
+  function suggest(row) {
+    const i = rows.findIndex(r => r.key === row.key)
+    const src = row.line ? products.find(p => p.id === row.line.product_id) : order ? products.find(p => p.id === liveLines(order)[0]?.product_id) : (ordered[i] || ordered[0])?.product
+    setActive(row.key); setCategory(src?.subcategory || src?.category || '')
+  }
 
   if (products === null) return <div className="loading">טוען מוצרים...</div>
 
-  const toProfit = to && paid > 0 ? profitAt(to, paid) : null
-  const diff = fromProfit !== null && toProfit !== null ? r2(toProfit - fromProfit) : null
-  const cls = n => n < 0 ? 'neg' : 'pos'
-
-  // הדמיה על ההזמנה כולה: כמו "החלף מוצר" בהזמנה (המקורי לא מסופק, החדש נכנס עם אותו סכום), בלי לשמור כלום
-  const now = order && line ? calcOrder(order) : null
-  const after = now && to ? calcOrder({ ...order, lines: [
-    ...order.lines.map(l => l.id === line.id ? { ...l, not_supplied: true } : l),
-    { ...line, id: 'sim', manual_line: true, replaces_line_id: line.id, product_id: to.id, cost_at_sale: null, not_supplied: false,
-      products: { name: to.name, cost_with_vat: to.cost === null ? 0 : to.costWithVat, extra_expenses: to.extra } },
-  ] }) : null
-  const orderDiff = after && now.profit !== null && after.profit !== null ? r2(after.profit - now.profit) : null
-  const money = v => v === null ? 'חסרה עלות' : ils(v)
-  const costText = p => p.cost === null ? 'לא הוזנה עלות' : ils(p.cost + p.extra)
+  const gifts = order ? giveawayLineIds(order.lines) : new Set()
+  const money = (v, sign = '') => v === null ? '—' : `${v ? sign : ''}${ils(v)}`
+  // שורות הטבלה: [כותרת, שדה מ-calcOrder, האם עלות (עלייה = רע)]
+  const SUMMARY = [
+    ['הלקוח שילם (כולל מע״מ)', 'paid', false],
+    ['מוצרים, ללא מע״מ', 'saleNoVat', false],
+    ['משלוח ששילם, ללא מע״מ', 'shippingNoVat', false],
+    ['עלות קנייה, ללא מע״מ', 'cost', true],
+    ['עלות המשלוח שלנו', 'shipCost', true],
+    ['עמלת סליקה', 'fee', true],
+    ['רווח, ללא מע״מ', 'profit', false],
+  ]
 
   return (
     <div>
       <div className="module-head"><h2>🔁 מחשבון החלפות</h2></div>
       <div className="cmp-sub" style={{ marginBottom: 14 }}>
-        בוחרים את המוצר שהלקוח הזמין וכמה שילם, ורואים מה קורה לרווח אם שולחים לו מוצר אחר באותו מחיר. אפשר לבחור חלופה ידנית, או מההצעות שלמטה. הרווח ליחידה, ללא מע״מ, בלי משלוח.
+        הדמיה בלבד: שום דבר לא נשמר ולא משתנה. בוחרים הזמנה (או מזינים ידנית), מחליפים, מוסיפים או מסירים מוצרים, ורואים מה קורה לרווח.
       </div>
       {error && <div className="err-inline">{error}</div>}
 
       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 16 }}>
-        <div className="summary-card" style={{ display: 'block', flex: '1 1 320px', maxWidth: 520 }}>
-          <OrderPicker picked={order} lineId={line?.id} onPick={pickOrder} />
-          <Picker label="המוצר שהלקוח הזמין" products={products} picked={from} onPick={pickFrom} />
-          {from && <div className="field"><label>כמה הלקוח שילם ליחידה (₪, כולל מע״מ)</label><input type="number" min="0" step="0.01" value={paidInput} onChange={e => setPaidInput(e.target.value)} /></div>}
-          <Picker label="מוצר חלופי" products={products.filter(p => p.id !== from?.id)} picked={to} onPick={setTo} />
-        </div>
-
-        {from && to && paid > 0 && (
-          <div className="summary-card" style={{ display: 'block', flex: '1 1 380px', maxWidth: 620 }}>
+        <div className="summary-card" style={{ display: 'block', flex: '1 1 380px', maxWidth: 620 }}>
+          <b>מה הוזמן</b>
+          <div style={{ marginTop: 8 }}><OrderPicker picked={order} onPick={pickOrder} /></div>
+          {order ? (
             <table className="data-table">
-              <thead><tr><th /><th>הוזמן</th><th>חלופה</th><th>הפרש</th></tr></thead>
+              <thead><tr><th>מוצר</th><th>כמות</th><th>שילם</th><th>קנייה (ללא מע״מ)</th></tr></thead>
               <tbody>
-                <tr style={{ cursor: 'default' }}><td>מחיר באתר</td><td>{ils(from.price)}</td><td>{ils(to.price)}</td><td>{signed(to.price - from.price)}</td></tr>
-                <tr style={{ cursor: 'default' }}><td>הלקוח שילם (ללא מע״מ)</td><td>{ils(noVat(paid))}</td><td>{ils(noVat(paid))}</td><td>—</td></tr>
-                <tr style={{ cursor: 'default' }}><td>עלות (ללא מע״מ)</td><td>{costText(from)}</td><td>{costText(to)}</td>
-                  <td>{from.cost !== null && to.cost !== null ? <span className={cls(from.cost + from.extra - to.cost - to.extra)}>{signed(to.cost + to.extra - from.cost - from.extra)}</span> : '—'}</td></tr>
-                <tr style={{ cursor: 'default' }}><td><b>רווח</b></td>
-                  <td>{fromProfit === null ? '—' : <b className={cls(fromProfit)}>{ils(fromProfit)}</b>}</td>
-                  <td>{toProfit === null ? '—' : <b className={cls(toProfit)}>{ils(toProfit)}</b>}</td>
-                  <td>{diff === null ? '—' : <b className={cls(diff)}>{signed(diff)}</b>}</td></tr>
-                <tr style={{ cursor: 'default' }}><td>מלאי</td><td>{from.stock}</td><td><span className={to.stock > 0 ? '' : 'neg'}>{to.stock}</span></td><td /></tr>
+                {liveLines(order).map(l => {
+                  const c = lineCost(l)
+                  return (
+                    <tr key={l.id} style={{ cursor: 'default' }}>
+                      <td><div className="line-cell mid"><ProductImg small src={l.products?.image_url} /><span>{nameOf(l)}{gifts.has(l.id) && <div className="cmp-sub">🎁 ללא חיוב, לא נספר ברווח</div>}</span></div></td>
+                      <td>{l.quantity}</td>
+                      <td>{ils(Number(l.total_amount) || 0)}</td>
+                      <td>{c === null ? <span className="neg">חסרה עלות</span> : ils(c)}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
-            <div style={{ marginTop: 10, fontWeight: 700 }}>
-              {toProfit === null ? <span className="neg">אי אפשר לחשב: לחלופה לא הוזנה עלות</span>
-                : toProfit < 0 ? <span className="neg">⚠️ הפסד של {ils(-toProfit)}. כדי לא להפסיד הלקוח צריך להוסיף {ils(toCharge(-toProfit))}</span>
-                : diff === null ? <span className="pos">נשאר רווח של {ils(toProfit)}. למוצר המקורי לא הוזנה עלות, ולכן אין השוואה</span>
-                : diff >= 0 ? <span className="pos">✓ אפשר להחליף: {diff > 0 ? `הרווח עולה ב-${ils(diff)}` : 'אותו רווח'}</span>
-                : <span>עדיין ברווח, אבל {ils(-diff)} פחות. לאותו רווח הלקוח צריך להוסיף {ils(toCharge(-diff))}</span>}
-            </div>
+          ) : (
+            <>
+              {ordered.map(r => (
+                <div key={r.key} className="swap-row">
+                  <ProductPick products={products} product={r.product} onPick={p => patch(setOrdered, r.key, { product: p, paid: p ? String(p.price || '') : '' })} />
+                  <div className="swap-nums">
+                    <label>כמות<input type="number" min="1" value={r.qty} onChange={e => patch(setOrdered, r.key, { qty: e.target.value })} /></label>
+                    <label>שילם ליחידה (כולל מע״מ)<input type="number" min="0" step="0.01" value={r.paid} onChange={e => patch(setOrdered, r.key, { paid: e.target.value })} /></label>
+                    {ordered.length > 1 && <button type="button" className="cmp-tool" onClick={() => setOrdered(l => l.filter(x => x.key !== r.key))}>✕ הסר</button>}
+                  </div>
+                </div>
+              ))}
+              <button type="button" className="btn-add" onClick={() => setOrdered(l => [...l, newRow()])}>+ מוצר</button>
+            </>
+          )}
+        </div>
+
+        <div className="summary-card" style={{ display: 'block', flex: '1 1 380px', maxWidth: 620 }}>
+          <b>מה נשלח במקום</b>
+          {rows.map(r => {
+            const cost = r.product && unitCost(r.product)
+            return (
+              <div key={r.key} className={`swap-row${r.key === active ? ' on' : ''}`}>
+                <ProductPick products={products} product={r.product} onPick={p => patch(setRows, r.key, { product: p })}
+                  note={r.product && <>{r.product.orig ? 'כמו בהזמנה · ' : `מחיר באתר ${ils(r.product.price)} · מלאי ${r.product.stock} · `}קנייה ליחידה {cost === null ? <span className="neg">חסרה</span> : ils(cost)}</>} />
+                <div className="swap-nums">
+                  <label>כמות<input type="number" min="1" value={r.qty} onChange={e => patch(setRows, r.key, { qty: e.target.value })} /></label>
+                  {r.line && !r.product?.orig && <button type="button" className="cmp-tool" onClick={() => patch(setRows, r.key, { product: origItem(r.line) })}>↺ החזר מקורי</button>}
+                  <button type="button" className="cmp-tool" disabled={!base} title={base ? undefined : 'קודם בוחרים מה הוזמן'} onClick={() => suggest(r)}>💡 הצעות</button>
+                  <button type="button" className="cmp-tool" onClick={() => { setRows(l => l.filter(x => x.key !== r.key)); if (active === r.key) setActive(null) }}>✕ הסר</button>
+                </div>
+              </div>
+            )
+          })}
+          <button type="button" className="btn-add" onClick={() => setRows(l => [...l, newRow()])}>+ מוצר</button>
+          <div className="field" style={{ marginTop: 10 }}>
+            <label>תוספת שהלקוח ישלם (₪, כולל מע״מ; זיכוי ללקוח: במינוס)</label>
+            <input type="number" step="1" value={extra} onChange={e => setExtra(e.target.value)} placeholder="0" />
           </div>
-        )}
+        </div>
       </div>
 
-      {now && to && (
-        <div className="summary-card" style={{ display: 'block', maxWidth: 620, marginBottom: 16 }}>
-          <b>הדמיה על הזמנה {order.order_number ? `#${order.order_number}` : ''}</b>
-          <div className="cmp-sub">רווח ההזמנה כולה, כולל משלוח ועמלת סליקה, לכל הכמות ({Number(line.quantity) || 1} יח׳). ההזמנה עצמה לא משתנה.</div>
+      {now && (
+        <div className="summary-card" style={{ display: 'block', maxWidth: 720, marginBottom: 16 }}>
           <table className="data-table">
-            <thead><tr><th /><th>עכשיו</th><th>אחרי החלפה</th><th>הפרש</th></tr></thead>
+            <thead><tr><th /><th>עכשיו (מה שהוזמן)</th><th>אחרי ההחלפה</th><th>הפרש</th></tr></thead>
             <tbody>
-              <tr style={{ cursor: 'default' }}><td>הלקוח שילם (כולל מע״מ)</td><td>{ils(now.paid)}</td><td>{ils(after.paid)}</td><td>{after.paid === now.paid ? '—' : signed(after.paid - now.paid)}</td></tr>
-              <tr style={{ cursor: 'default' }}><td>עלות המוצרים (ללא מע״מ)</td><td>{money(now.cost)}</td><td>{money(after.cost)}</td><td>{now.cost !== null && after.cost !== null ? <span className={cls(now.cost - after.cost)}>{signed(after.cost - now.cost)}</span> : '—'}</td></tr>
-              <tr style={{ cursor: 'default' }}><td><b>רווח ההזמנה (ללא מע״מ)</b></td>
-                <td>{now.profit === null ? '—' : <b className={cls(now.profit)}>{ils(now.profit)}</b>}</td>
-                <td>{after.profit === null ? '—' : <b className={cls(after.profit)}>{ils(after.profit)}</b>}</td>
-                <td>{orderDiff === null ? '—' : <b className={cls(orderDiff)}>{signed(orderDiff)}</b>}</td></tr>
+              {SUMMARY.map(([label, k, isCost]) => {
+                const a = now[k], b = after ? after[k] : null, d = a !== null && b !== null ? r2(b - a) : null
+                const main = k === 'profit'
+                return (
+                  <tr key={k} style={{ cursor: 'default', fontWeight: main ? 700 : 400 }}>
+                    <td>{label}</td>
+                    <td className={main && a !== null ? cls(a) : undefined}>{money(a, isCost ? '−' : '')}</td>
+                    <td className={main && b !== null ? cls(b) : undefined}>{money(b, isCost ? '−' : '')}</td>
+                    <td>{d ? <span className={cls(isCost ? -d : d)}>{signed(d)}</span> : '—'}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
+          <div style={{ marginTop: 10, fontWeight: 700 }}>
+            {now.missing.length > 0 && <div className="neg">חסרה עלות למוצר שהוזמן: {now.missing.join(', ')}</div>}
+            {after?.missing.length > 0 && <div className="neg">חסרה עלות למוצר החדש: {after.missing.join(', ')}</div>}
+            {after && after.profit !== null && (after.profit < 0
+              ? <span className="neg">⚠️ הפסד של {ils(-after.profit)}. כדי לא להפסיד הלקוח צריך להוסיף {ils(toCharge(-after.profit))}</span>
+              : diff === null ? <span className="pos">אחרי ההחלפה נשאר רווח של {ils(after.profit)}</span>
+              : diff >= 0 ? <span className="pos">✓ אפשר להחליף: {diff > 0 ? `הרווח עולה ב-${ils(diff)}` : 'אותו רווח'}</span>
+              : <span>עדיין ברווח, אבל {ils(-diff)} פחות. לאותו רווח הלקוח צריך להוסיף {ils(toCharge(-diff))}</span>)}
+          </div>
         </div>
       )}
 
-      {from && paid > 0 && (
+      {target && base && (
         <>
-          <h3 style={{ margin: '0 0 8px' }}>הצעות להחלפה</h3>
-          <div style={{ display: 'flex', gap: 10, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="modal-title-row" style={{ justifyContent: 'flex-start' }}>
+            <h3 style={{ margin: 0 }}>הצעות להחלפה{target.product ? ` במקום ${target.product.name}` : ''}</h3>
+            <button type="button" className="link-btn" onClick={() => setActive(null)}>סגירה</button>
+          </div>
+          <div style={{ display: 'flex', gap: 10, margin: '8px 0 10px', flexWrap: 'wrap', alignItems: 'center' }}>
             <select value={category} onChange={e => setCategory(e.target.value)}>
               <option value="">כל הקטגוריות</option>
               <optgroup label="קטגוריות">{options.roots.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>
@@ -280,24 +323,23 @@ export default function SwapCalc() {
               {RANGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
             <label className="cmp-check"><input type="checkbox" checked={inStock} onChange={e => setInStock(e.target.checked)} />רק מה שיש במלאי</label>
-            <label className="cmp-check"><input type="checkbox" checked={noLoss} disabled={fromProfit === null} onChange={e => setNoLoss(e.target.checked)} />רק בלי לרדת ברווח</label>
+            <label className="cmp-check"><input type="checkbox" checked={noLoss} disabled={now.profit === null} onChange={e => setNoLoss(e.target.checked)} />רק בלי לרדת ברווח</label>
           </div>
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th>מוצר</th><th>מק״ט</th><th>מלאי</th><th>מחיר באתר</th><th>הפרש מחיר</th><th>עלות (ללא מע״מ)</th><th>רווח אם מחליפים</th><th>לעומת המקורי</th></tr></thead>
+              <thead><tr><th>מוצר</th><th>מק״ט</th><th>מלאי</th><th>מחיר באתר</th><th>קנייה (ללא מע״מ)</th><th>רווח אם בוחרים</th><th>לעומת עכשיו</th></tr></thead>
               <tbody>
-                {suggestions.length === 0 && <tr><td className="empty-col" colSpan={8}>אין הצעות לפי הסינון. אפשר להרחיב את טווח המחיר או את הקטגוריה, או לבטל את "רק מה שיש במלאי"</td></tr>}
+                {suggestions.length === 0 && <tr><td className="empty-col" colSpan={7}>אין הצעות לפי הסינון. אפשר להרחיב את טווח המחיר או את הקטגוריה, או לבטל את "רק מה שיש במלאי"</td></tr>}
                 {suggestions.slice(0, 60).map(p => {
-                  const d = p.profit !== null && fromProfit !== null ? r2(p.profit - fromProfit) : null
+                  const profit = p.result.profit, d = profit !== null && now.profit !== null ? r2(profit - now.profit) : null
                   return (
-                    <tr key={p.id} title="לחיצה משווה את המוצר הזה" onClick={() => { setTo(p); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
+                    <tr key={p.id} title="לחיצה בוחרת את המוצר" onClick={() => { patch(setRows, active, { product: p }); setActive(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
                       <td><div className="line-cell mid"><ProductImg small src={p.image} /><span>{p.name}</span></div></td>
                       <td>{p.sku || '—'}</td>
                       <td>{p.stock}</td>
                       <td>{ils(p.price)}</td>
-                      <td>{signed(p.price - paid)}</td>
-                      <td>{costText(p)}</td>
-                      <td>{p.profit === null ? '—' : <b className={cls(p.profit)}>{ils(p.profit)}</b>}</td>
+                      <td>{unitCost(p) === null ? 'אין' : ils(unitCost(p))}</td>
+                      <td>{profit === null ? '—' : <b className={cls(profit)}>{ils(profit)}</b>}</td>
                       <td>{d === null ? '—' : <span className={cls(d)}>{signed(d)}</span>}</td>
                     </tr>
                   )

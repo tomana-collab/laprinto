@@ -465,6 +465,12 @@ main{ flex:1; min-width:0; padding:24px 28px; background:var(--main-bg); }
 .cmp-thumb.thumb-sm{ width:40px; height:40px; border-radius:8px; }
 .line-cell{ display:flex; align-items:flex-start; gap:10px; }
 .line-cell.mid{ align-items:center; }
+.swap-row{ display:flex; flex-direction:column; gap:6px; border:1px solid var(--line); border-radius:12px; padding:10px; margin:8px 0; }
+.swap-row.on{ border-color:var(--teal); }
+.swap-row > input{ width:100%; }
+.swap-nums{ display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; font-size:12.5px; }
+.swap-nums label{ display:flex; flex-direction:column; gap:3px; }
+.swap-nums input{ width:110px; }
 .order-pick-list{ display:flex; flex-direction:column; gap:6px; max-height:340px; overflow-y:auto; }
 .order-pick-list .free-option{ flex:none; }
 .free-option.sel{ border-color:var(--teal); background:var(--teal-soft); }
