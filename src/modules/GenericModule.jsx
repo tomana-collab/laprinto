@@ -656,7 +656,7 @@ function OrderLines({ order, onChanged }) {
   const nav = useNav()
   const lines = order.lines || [order]
   const [engEdit, setEngEdit] = useState(null) // { id, text }
-  const [replacing, setReplacing] = useState(null) // שורה שמחליפים לה את המוצר
+  const [replacing, setReplacing] = useState([]) // מזהי שורות שמחליפים להן את המוצר: אפשר כמה יחד, כל אחת בחלון משלה
   // מלאי זמין לכל מוצר (product_stock.stock = פנוי אחרי כל ההזמנות הפתוחות, כולל זו). מוצר שאוחד מציג את המלאי של המוצר שאליו אוחד
   const [stockMap, setStockMap] = useState(null) // product_id → { stock, reserved }
   const lineIdsKey = lines.map(l => `${l.product_id}:${l.quantity}:${l.not_supplied}`).join(",")
@@ -773,7 +773,7 @@ function OrderLines({ order, onChanged }) {
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {!l.not_supplied && <ReadyButton line={l} onChanged={onChanged} />}
                   <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title={l.not_supplied ? 'להחזיר לסטטוס רגיל: המוצר יסופק' : 'לא לספק את המוצר הזה: חוזר למלאי, העלות שלו יורדת מהחישוב, ומה ששולם נשאר ברווח'} onClick={() => toggleSupplied(l)}>{l.not_supplied ? '↺ יסופק' : '✕ לא לספק'}</button>
-                  {order.wc_order_id && !l.not_supplied && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="מחליף את המוצר באחר: המחיר ששולם, הקופון והחריטה עוברים מהמוצר הזה, והעלות מהמוצר החדש. המוצר הזה מסומן 'הוחלף'" onClick={() => setReplacing(l)}>🔁 החלף מוצר</button>}
+                  {order.wc_order_id && !l.not_supplied && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="מחליף את המוצר באחר: המחיר ששולם, הקופון והחריטה עוברים מהמוצר הזה, והעלות מהמוצר החדש. המוצר הזה מסומן 'הוחלף'" onClick={() => setReplacing(ids => ids.includes(l.id) ? ids : [...ids, l.id])}>🔁 החלף מוצר</button>}
                   {!replaced.has(l.id) && (storedBefore(l) > 0 || l.replaces_line_id) && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="עדכון הנחת קופון לשורה, בש״ח או באחוזים. המחיר והעלות נמשכים לבד" onClick={() => setLineEdit(lineEdit?.id === l.id ? null : { id: l.id, mode: 'ils', value: Number(l.discount_amount) || 0,
                     ...(l.replaces_line_id ? { unitBefore: Math.round(storedBefore(l) / (Number(l.quantity) || 1) * 100) / 100 } : {}) })}>{l.replaces_line_id ? '✏️ מחיר והנחה' : '✏️ הנחת קופון'}</button>}
                   {l.manual_line && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="הסר מוצר ללא חיוב" onClick={() => removeFree(l)}>🗑 הסר</button>}
@@ -833,9 +833,10 @@ function OrderLines({ order, onChanged }) {
         </div>
       </>
     )}
-    {order.wc_order_id && (replacing
-      ? <AddFreeProduct key={replacing.id} order={order} replace={replacing} onDone={() => setReplacing(null)} onChanged={onChanged} />
-      : <AddFreeProduct order={order} onChanged={onChanged} />)}
+    {order.wc_order_id && lines.filter(l => replacing.includes(l.id) && !l.not_supplied).map(l => (
+      <AddFreeProduct key={l.id} order={order} replace={l} onDone={() => setReplacing(ids => ids.filter(id => id !== l.id))} onChanged={onChanged} />
+    ))}
+    {order.wc_order_id && replacing.length === 0 && <AddFreeProduct order={order} onChanged={onChanged} />}
     </>
   )
 }
