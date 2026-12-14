@@ -91,7 +91,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
       .filter(r => !t || r.name.toLowerCase().includes(t) || r.sku.toLowerCase().includes(t))
       .sort((a, b) => a.name.localeCompare(b.name, 'he'))
   }, [rows, q, category, all])
-  const sorted = sortRows(shown, { name: r => r.name, stock: r => r.stock, sold: r => r.sold, received: r => r.received, unitCost: r => r.unitCost, adjust: r => r.adjust, writeoff: r => r.writeoff || 0, sku: r => r.sku, saleValue: r => r.saleValue, costValue: r => r.costValue }, sort)
+  const sorted = sortRows(shown, { name: r => r.name, stock: r => r.stock, sold: r => r.sold, received: r => r.received, unitCost: r => r.unitCost, price: r => r.price, adjust: r => r.adjust, writeoff: r => r.writeoff || 0, sku: r => r.sku, saleValue: r => r.saleValue, costValue: r => r.costValue }, sort)
   useEffect(() => { onCount?.(shown.length, shown.reduce((a, r) => a + Math.max(0, r.stock), 0)) }, [shown])
 
   const hasAdjust = (rows || []).some(r => r.adjust)
@@ -116,6 +116,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             <SortTh k="sold" sort={sort} onSort={onSort}>נמכר</SortTh>
             <SortTh k="received" sort={sort} onSort={onSort}>נקלט בתעודות</SortTh>
             <SortTh k="unitCost" sort={sort} onSort={onSort} title="עלות ליחידה אחרי הנחת ספק, לפני מע״מ (כמו בעמוד המוצרים)">עלות ליחידה (לפני מע״מ)</SortTh>
+            <SortTh k="price" sort={sort} onSort={onSort} title="מחיר המכירה ליחידה באתר, כולל מע״מ">מחיר באתר</SortTh>
             <SortTh k="saleValue" sort={sort} onSort={onSort} title="מחיר המוצר באתר (כולל מע״מ) × יחידות במלאי">שווי במכירה</SortTh>
             <SortTh k="costValue" sort={sort} onSort={onSort} title="עלות המוצר כולל מע״מ, אחרי הנחת ספק × יחידות במלאי">שווי בקנייה</SortTh>
             {hasWriteoff && <SortTh k="writeoff" sort={sort} onSort={onSort} title="פחת (נשבר / נפל / אבד), קד״מ, מוצרים שנלקחו בעלות, נמכרו לסיטונאות או הוחזרו לספק">יצא מהמלאי</SortTh>}
@@ -131,6 +132,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             <td>{shown.reduce((a, r) => a + r.sold, 0)}</td>
             <td>{shown.reduce((a, r) => a + r.received, 0)}</td>
             <td></td>
+            <td></td>
             <td>{ils(totalSale)}</td>
             <td>{ils(totalCost)}</td>
             {hasWriteoff && <td className="neg">−{shown.reduce((a, r) => a + (r.writeoff || 0), 0)}</td>}
@@ -140,7 +142,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
             <td></td>
           </tr></thead>
           <tbody>
-            {shown.length === 0 && <tr><td className="empty-col" colSpan={9 + (hasAdjust ? 1 : 0) + (hasWriteoff ? 1 : 0) + (all ? 1 : 0)}>אין מוצרים במלאי</td></tr>}
+            {shown.length === 0 && <tr><td className="empty-col" colSpan={10 + (hasAdjust ? 1 : 0) + (hasWriteoff ? 1 : 0) + (all ? 1 : 0)}>אין מוצרים במלאי</td></tr>}
             {sorted.map(r => (
               <tr key={r.sku} style={{ cursor: 'default' }}>
                 <td><div className="line-cell mid"><ProductImg src={r.image_url} /><a href="#" onClick={e => { e.preventDefault(); openRecord('products', r.product_id) }}>{r.name}</a></div></td>
@@ -148,6 +150,7 @@ export default function SimpleStock({ q = '', category = '', onCount, onOut, all
                 <td>{r.sold}</td>
                 <td>{r.received}</td>
                 <td>{r.unitCost ? `₪${r.unitCost.toLocaleString('he-IL', { maximumFractionDigits: 2 })}` : <span title="לא הוזנה עלות למוצר">—</span>}</td>
+                <td>{r.price ? `₪${r.price.toLocaleString('he-IL', { maximumFractionDigits: 2 })}` : '—'}</td>
                 <td>{r.price ? ils(r.saleValue) : '—'}</td>
                 <td>{r.cost ? ils(r.costValue) : <span title="לא הוזנה עלות למוצר">—</span>}</td>
                 {hasWriteoff && <td>{r.writeoff ? <span className="neg">−{r.writeoff}</span> : '—'}</td>}

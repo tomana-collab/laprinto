@@ -176,13 +176,13 @@ export default function Inventory() {
           const list = sortRows(shown, {
             name: r => r.name, sku: r => r.sku || '', supplier: r => r.suppliers?.name || '',
             received: r => r.received, sold_total: r => r.sold_total,
-            sold: r => r.sold, incoming: r => r.incoming, stock: r => r.stock, status: r => status(r).text,
+            sold: r => r.sold, incoming: r => r.incoming, stock: r => r.stock, status: r => status(r).text, price: r => r.unit_price,
           }, sort)
           const r2 = n => Math.round(n * 100) / 100
           return {
-            headers: ['מוצר', 'מק״ט', 'קטגוריה', 'ספק', 'נקלט', 'נמכר (סה״כ הזמנות)', 'ירד מהמלאי', 'בהמתנה לאספקה', 'שמור להזמנות פתוחות', 'מלאי נוכחי', 'עלות ליחידה', 'שווי בעלות', 'מצב'],
+            headers: ['מוצר', 'מק״ט', 'קטגוריה', 'ספק', 'נקלט', 'נמכר (סה״כ הזמנות)', 'ירד מהמלאי', 'בהמתנה לאספקה', 'שמור להזמנות פתוחות', 'מלאי נוכחי', 'עלות ליחידה', 'שווי בעלות', 'מחיר באתר', 'מצב'],
             rows: list.map(r => [r.name, r.sku || '', r.category || '', r.suppliers?.name || '', r.received, r.sold_total, r.sold, r.incoming || 0, r.reserved || 0, r.stock,
-              r.physical > 0 && r.shelf_unit_cost ? r2(r.shelf_unit_cost) : '', r.physical > 0 ? r2(r.shelf_cost) : '', status(r).text]),
+              r.physical > 0 && r.shelf_unit_cost ? r2(r.shelf_unit_cost) : '', r.physical > 0 ? r2(r.shelf_cost) : '', r.unit_price || '', status(r).text]),
           }
         }} />
         {/* קטגוריות ראשיות ותתי קטגוריות. בחירה בשם כוללת כל מוצר ששייך לקטגוריה הזו באתר */}
@@ -224,6 +224,7 @@ export default function Inventory() {
               <th title="יחידות שמורות להזמנות פתוחות (עוד בלי סטטוס טיפול). הן כבר יורדות מהמלאי הנוכחי">שמור להזמנות פתוחות</th>
               <th title="לפי מה ששולם בתעודות הקליטה, לפני מע״מ ואחרי הנחת ספק">עלות ליחידה</th>
               <th title="עלות כל היחידות שעל המדף (כולל השמורות להזמנות)">שווי בעלות</th>
+              <SortTh k="price" sort={sort} onSort={onSort} title="מחיר המכירה ליחידה באתר, כולל מע״מ">מחיר באתר</SortTh>
               <SortTh k="status" sort={sort} onSort={onSort}>מצב</SortTh>
               {countMode ? <th>ספירה בפועל</th> : <th></th>}
             </tr>
@@ -241,14 +242,15 @@ export default function Inventory() {
               <td>₪{num(Math.round(shown.filter(r => r.physical > 0).reduce((a, r) => a + r.shelf_cost, 0)))}</td>
               <td></td>
               <td></td>
+              <td></td>
             </tr>
           </thead>
           <tbody>
-            {shown.length === 0 && <tr><td className="empty-col" colSpan={13}>אין מוצרים</td></tr>}
+            {shown.length === 0 && <tr><td className="empty-col" colSpan={14}>אין מוצרים</td></tr>}
             {sortRows(shown, {
               name: r => r.name, sku: r => r.sku || '', supplier: r => r.suppliers?.name || '',
               received: r => r.received, sold_total: r => r.sold_total,
-              sold: r => r.sold, incoming: r => r.incoming, stock: r => r.stock, status: r => status(r).text,
+              sold: r => r.sold, incoming: r => r.incoming, stock: r => r.stock, status: r => status(r).text, price: r => r.unit_price,
             }, sort).map(r => {
               const s = status(r)
               return (
@@ -264,6 +266,7 @@ export default function Inventory() {
                   <td>{r.reserved ? num(r.reserved) : '—'}</td>
                   <td>{r.physical > 0 && r.shelf_unit_cost ? `₪${num(Math.round(r.shelf_unit_cost * 100) / 100)}` : '—'}</td>
                   <td>{r.physical > 0 ? `₪${num(Math.round(r.shelf_cost))}` : '—'}</td>
+                  <td>{r.unit_price ? `₪${num(r.unit_price)}` : '—'}</td>
                   <td><span className={s.cls}>{s.text}</span></td>
                   {!countMode && <td onClick={e => e.stopPropagation()}>{r.stock > 0 && <button type="button" className="cmp-tool" title="פחת, קד״מ, נלקח בעלות, סיטונאות או החזרה לספק" onClick={() => setOut({ product: { product_id: r.id, name: r.name, sku: r.sku || '', stock: r.stock } })}>הוצאה מהמלאי</button>}</td>}
                   {countMode && <td><input type="number" min="0" style={{ width: 90 }} placeholder={String(r.physical)} value={counts[r.id] ?? ''} onChange={e => setCounts(c => ({ ...c, [r.id]: e.target.value }))} /></td>}
