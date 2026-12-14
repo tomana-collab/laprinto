@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { calcOrder, lineCost, unitCostAtSale, giveawayLineIds, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
+import { calcOrder, lineCost, unitCostAtSale, giveawayLineIds, freeShipCost, VAT_RATE, CLEARING_RATE } from '../lib/pricing'
 import { simulate } from '../lib/swap'
 import { groupOrders } from '../lib/orders'
 import { formatDate } from '../lib/format'
@@ -103,7 +103,65 @@ function OrderPicker({ picked, onPick }) {
   )
 }
 
+// חישוב קופון (הדמיה): מוצר + אחוז הנחה → הרווח ליחידה. אותה נוסחה כמו בעמוד המוצרים (מעל 555 ₪ יורדת גם ההובלה)
+function CouponCalc({ products }) {
+  const [product, setProduct] = useState(null)
+  const [percent, setPercent] = useState('10')
+  const unit = product ? unitCost(product) : null
+  const pct = Math.min(100, Math.max(0, Number(percent) || 0))
+  const at = d => {
+    const paid = r2(product.price * (1 - d / 100))
+    const sale = r2(paid / (1 + VAT_RATE)), fee = r2(paid * CLEARING_RATE), ship = freeShipCost(paid)
+    const profit = unit === null ? null : r2(paid / (1 + VAT_RATE) - unit - paid * CLEARING_RATE - ship)
+    return { paid, sale, cost: unit, ship, fee, profit, margin: profit !== null && sale > 0 ? Math.round(profit / sale * 1000) / 10 : null }
+  }
+  const full = product && product.price > 0 ? at(0) : null
+  const coupon = full ? at(pct) : null
+  // הקופון הגדול ביותר (באחוזים שלמים) שעדיין לא מפסיד
+  let max = -1
+  if (full && unit !== null) while (max < 100 && at(max + 1).profit >= 0) max++
+  const ROWS = [['הלקוח משלם (כולל מע״מ)', 'paid', false], ['מכירה ללא מע״מ', 'sale', false], ['עלות קנייה, ללא מע״מ', 'cost', true], ['הובלה (משלוח חינם מעל 555 ₪)', 'ship', true], ['עמלת סליקה', 'fee', true], ['רווח ליחידה, ללא מע״מ', 'profit', false], ['אחוז רווח', 'margin', false]]
+  const show = (v, k, isCost) => v === null ? '—' : k === 'margin' ? `${v}%` : `${isCost && v ? '−' : ''}${ils(v)}`
+
+  return (
+    <div className="summary-card" style={{ display: 'block', maxWidth: 620 }}>
+      <b>חישוב קופון</b>
+      <div style={{ marginTop: 8 }}>
+        <ProductPick products={products} product={product} onPick={setProduct}
+          note={product && <>מחיר באתר {ils(product.price)} · קנייה ליחידה {unit === null ? <span className="neg">חסרה</span> : ils(unit)} · מלאי {product.stock}</>} />
+      </div>
+      <div className="swap-nums" style={{ margin: '10px 0' }}>
+        <label>אחוז הנחה<input type="number" min="0" max="100" step="1" value={percent} onChange={e => setPercent(e.target.value)} /></label>
+        {[5, 10, 15, 20].map(d => <button key={d} type="button" className="cmp-tool" onClick={() => setPercent(String(d))}>{d}%</button>)}
+      </div>
+      {product && !full && <div className="neg">למוצר אין מחיר באתר</div>}
+      {full && (
+        <>
+          <table className="data-table">
+            <thead><tr><th /><th>בלי קופון</th><th>עם קופון {pct}%</th></tr></thead>
+            <tbody>
+              {ROWS.map(([label, k, isCost]) => (
+                <tr key={k} style={{ cursor: 'default', fontWeight: k === 'profit' ? 700 : 400 }}>
+                  <td>{label}</td>
+                  {[full, coupon].map((x, i) => <td key={i} className={k === 'profit' && x[k] !== null ? cls(x[k]) : undefined}>{show(x[k], k, isCost)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ marginTop: 10, fontWeight: 700 }}>
+            {unit === null ? <span className="neg">חסרה עלות למוצר, אי אפשר לחשב רווח</span>
+              : coupon.profit < 0 ? <span className="neg">⚠️ בקופון {pct}% יש הפסד של {ils(-coupon.profit)}</span>
+              : <span className="pos">✓ בקופון {pct}% נשאר רווח של {ils(coupon.profit)}</span>}
+            {unit !== null && <div className="cmp-sub">{max < 0 ? 'גם בלי קופון המוצר בהפסד' : `קופון מקסימלי בלי להפסיד: ${max}%`}</div>}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function SwapCalc() {
+  const [tab, setTab] = useState('swap')
   const [products, setProducts] = useState(null)
   const [error, setError] = useState('')
   const [order, setOrder] = useState(null)
@@ -207,11 +265,18 @@ export default function SwapCalc() {
 
   return (
     <div>
-      <div className="module-head"><h2>🔁 מחשבון החלפות</h2></div>
+      <div className="module-head"><h2>🔁 מחשבון החלפות וקופונים</h2></div>
+      <div className="cmp-tabs">
+        <button type="button" className={tab === 'swap' ? 'on' : ''} onClick={() => setTab('swap')}>🔁 החלפת מוצרים</button>
+        <button type="button" className={tab === 'coupon' ? 'on' : ''} onClick={() => setTab('coupon')}>🏷️ חישוב קופון</button>
+      </div>
+      {error && <div className="err-inline">{error}</div>}
+      {/* שתי הלשוניות נשארות טעונות, כדי שמעבר ביניהן לא ימחק את מה שהוזן */}
+      <div hidden={tab !== 'coupon'}><CouponCalc products={products} /></div>
+      <div hidden={tab !== 'swap'}>
       <div className="cmp-sub" style={{ marginBottom: 14 }}>
         הדמיה בלבד: שום דבר לא נשמר ולא משתנה. בוחרים הזמנה (או מזינים ידנית), מחליפים, מוסיפים או מסירים מוצרים, ורואים מה קורה לרווח.
       </div>
-      {error && <div className="err-inline">{error}</div>}
 
       <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: 16 }}>
         <div className="summary-card" style={{ display: 'block', flex: '1 1 380px', maxWidth: 620 }}>
@@ -350,6 +415,7 @@ export default function SwapCalc() {
           {suggestions.length > 60 && <div className="cmp-sub" style={{ marginTop: 6 }}>מוצגות 60 הקרובות במחיר מתוך {suggestions.length}</div>}
         </>
       )}
+      </div>
     </div>
   )
 }
