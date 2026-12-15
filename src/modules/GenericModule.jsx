@@ -715,6 +715,20 @@ function OrderLines({ order, onChanged }) {
     if (error) { window.alert('העדכון נכשל: ' + error.message); return }
     onChanged?.()
   }
+  // החזרת מוצר שהוחלף: המוצר המחליף נמחק (חוזר למלאי), המקורי חוזר להיות פעיל, והמכירה חוזרת אליו.
+  // מוצר מחליף שהוחלף בעצמו מוחזר קודם (מהאחרון אחורה)
+  const canRestore = l => !lines.some(x => x.replaces_line_id === l.id && replaced.has(x.id))
+  async function restoreOriginal(l) {
+    const subs = lines.filter(x => x.replaces_line_id === l.id)
+    const name = l.products?.name || l.product_name
+    const subNames = subs.map(x => x.products?.name || x.product_name).join(', ')
+    if (!window.confirm(`להחזיר את "${name}" להזמנה? המוצר המחליף (${subNames}) יימחק מההזמנה, והמכירה וההנחה יחזרו למוצר המקורי.`)) return
+    const del = await supabase.from('orders').delete().in('id', subs.map(x => x.id)).eq('manual_line', true)
+    if (del.error) { window.alert('מחיקת המוצר המחליף נכשלה: ' + del.error.message); return }
+    const { error } = await supabase.from('orders').update({ not_supplied: false }).eq('id', l.id)
+    if (error) { window.alert('החזרת המוצר נכשלה: ' + error.message); onChanged?.(); return }
+    onChanged?.()
+  }
   async function removeFree(l) {
     if (!window.confirm(`להסיר את "${l.products?.name || l.product_name}" מההזמנה? זה יחזיר אותו למלאי.`)) return
     const { error } = await supabase.from('orders').delete().eq('id', l.id).eq('manual_line', true)
@@ -772,11 +786,15 @@ function OrderLines({ order, onChanged }) {
                   : c.cost === null ? '—' : <span className={c.saleNoVat - c.cost >= 0 ? 'pos' : 'neg'}>₪{Math.round((c.saleNoVat - c.cost) * 100) / 100}</span>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {!l.not_supplied && <ReadyButton line={l} onChanged={onChanged} />}
-                  <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title={l.not_supplied ? 'להחזיר לסטטוס רגיל: המוצר יסופק' : 'לא לספק את המוצר הזה: חוזר למלאי, העלות שלו יורדת מהחישוב, ומה ששולם נשאר ברווח'} onClick={() => toggleSupplied(l)}>{l.not_supplied ? '↺ יסופק' : '✕ לא לספק'}</button>
+                  {replaced.has(l.id)
+                    ? canRestore(l) && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="מוחק את המוצר המחליף ומחזיר את המוצר הזה להזמנה, עם המכירה וההנחה" onClick={() => restoreOriginal(l)}>↩ החזר להזמנה</button>
+                    : <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title={l.not_supplied ? 'להחזיר לסטטוס רגיל: המוצר יסופק' : 'לא לספק את המוצר הזה: חוזר למלאי, העלות שלו יורדת מהחישוב, ומה ששולם נשאר ברווח'} onClick={() => toggleSupplied(l)}>{l.not_supplied ? '↺ יסופק' : '✕ לא לספק'}</button>}
                   {order.wc_order_id && !l.not_supplied && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="מחליף את המוצר באחר: המחיר ששולם, הקופון והחריטה עוברים מהמוצר הזה, והעלות מהמוצר החדש. המוצר הזה מסומן 'הוחלף'" onClick={() => setReplacing(ids => ids.includes(l.id) ? ids : [...ids, l.id])}>🔁 החלף מוצר</button>}
                   {!replaced.has(l.id) && (storedBefore(l) > 0 || l.replaces_line_id) && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="עדכון הנחת קופון לשורה, בש״ח או באחוזים. המחיר והעלות נמשכים לבד" onClick={() => setLineEdit(lineEdit?.id === l.id ? null : { id: l.id, mode: 'ils', value: Number(l.discount_amount) || 0,
                     ...(l.replaces_line_id ? { unitBefore: Math.round(storedBefore(l) / (Number(l.quantity) || 1) * 100) / 100 } : {}) })}>{l.replaces_line_id ? '✏️ מחיר והנחה' : '✏️ הנחת קופון'}</button>}
-                  {l.manual_line && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="הסר מוצר ללא חיוב" onClick={() => removeFree(l)}>🗑 הסר</button>}
+                  {l.manual_line && l.replaces_line_id && lines.some(x => x.id === l.replaces_line_id) && !l.not_supplied
+                    && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="מוחק את המוצר המחליף ומחזיר את המוצר המקורי להזמנה" onClick={() => restoreOriginal(lines.find(x => x.id === l.replaces_line_id))}>↩ החזר את המקורי</button>}
+                  {l.manual_line && !l.replaces_line_id && <button type="button" className="cmp-tool" style={{ marginInlineStart: 6 }} title="הסר מוצר ללא חיוב" onClick={() => removeFree(l)}>🗑 הסר</button>}
                 </td>
               </tr>
               {lineEdit?.id === l.id && (() => {
