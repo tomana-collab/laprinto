@@ -1029,7 +1029,7 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .cmp-low-box.c-pricier .cmp-low-gap{ color:#0B655F; }
 .cmp-low-store{ font-size:11px; color:var(--ink-soft); max-width:170px; overflow:hidden; text-overflow:ellipsis; }
 .cmp-expand > td{ background:var(--bg, #f8f7f8); padding:10px 14px 14px; }
-.cmp-expand-in{ max-width:980px; }
+.cmp-expand-in{ max-width:1320px; }
 .cmp-expand-in .cmp-history{ margin-top:10px; }
 .cmp-expand-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
 
@@ -1059,3 +1059,21 @@ button.sidebar-brand:active{ transform:scale(.97); }
   .bnd-links{ grid-column:1 / -1; }
 }
 .bnd-total .bnd-line span{ font-size:13.5px; color:var(--ink); }
+
+/* השוואת מתחרים: כל הקישורים שנשמרו למוצר */
+.cmp-offers-sum{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 8px; font-size:13px; }
+.cmp-offers-sum > b{ margin-inline-end:4px; }
+.r-none{ background:var(--line); color:var(--ink-soft); }
+.cmp-alloffers{ overflow-x:auto; }
+.cmp-alloffers .data-table td{ vertical-align:top; }
+.cmp-alloffers .cmp-nowrap{ white-space:nowrap; }
+.cmp-alloffers .cmp-offer-title{ max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cmp-alloffers tr.is-verified > td:first-child{ box-shadow:inset -3px 0 0 var(--teal); }
+.cmp-alloffers tr.is-pending > td:first-child{ box-shadow:inset -3px 0 0 var(--amber); }
+.cmp-alloffers tr.is-pending{ background:color-mix(in srgb, var(--amber-soft) 45%, transparent); }
+.cmp-alloffers tr.is-oos > td{ opacity:.72; }
+.cmp-alloffers tr.is-oos > td:nth-child(5){ opacity:1; }
+.cmp-alloffers tr.is-rejected > td{ opacity:.5; }
+.cmp-alloffers .cmp-unverified{ color:var(--ink-soft); }
+.cmp-count-cell b{ font-size:15px; }
+.cmp-count-cell .cmp-sub{ font-size:11px; white-space:nowrap; }

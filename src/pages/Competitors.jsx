@@ -9,7 +9,8 @@ import { calcProduct } from '../lib/pricing'
 // לשונית ההשוואה רק קוראת (v_competitor_matrix + competitor_stores + competitor_price_checks),
 // כתיבה מהממשק: review_status / review_notes ב-competitor_offers (אישור/דחייה),
 // הוספת חנות ל-competitor_stores, והוספת קישור ידני ל-competitor_offers (entry_method = 'manual').
-// רק התאמה מאושרת (approved) נחשבת סופית: היא היחידה שנכנסת לחישובי "הזול ביותר", לפערים ולסיכומים.
+// רק התאמה מדויקת (match_type = 'exact'), מאושרת (approved) ועם מחיר תקף נכנסת לחישובי "הזול ביותר",
+// הממוצע, הפערים והסיכומים (isCalc). כל שאר הקישורים שנשמרו מוצגים ונספרים, אבל לא נכנסים לחישוב.
 // אישור אוטומטי לפי מק״ט נעשה במסד (approval_method = 'verified_supplier_sku') — הממשק רק מציג אותו.
 
 const ils = n => n == null ? '—' : '₪' + Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })
@@ -30,6 +31,22 @@ const REVIEW = {
   rejected: { label: 'נדחה', cls: 'r-rejected' },
 }
 const isFinal = o => o.review_status === 'approved'
+const isExact = o => o.match_type === 'exact'
+// מחיר מאומת = התאמה מדויקת + מאושרת + מחיר תקף. רק אלה נכנסים למינימום, לממוצע ולפערים
+const isCalc = o => isFinal(o) && isExact(o) && Number(o.price) > 0
+const isOos = o => o.availability === 'out_of_stock'
+
+// שליפה מלאה בעמודים: ה-API של Supabase מחזיר עד 1000 שורות לבקשה, ולכן בלי זה מתחרים נחתכים בשקט
+const PAGE = 1000
+async function fetchAll(build) {
+  const out = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1)
+    if (error) return { data: null, error }
+    out.push(...(data || []))
+    if (!data || data.length < PAGE) return { data: out, error: null }
+  }
+}
 const isAutoApproved = o => o.review_status === 'approved' && !!o.approval_method && o.approval_method !== 'manual'
 const approvalLabel = o => o.review_status !== 'approved' ? null
   : o.approval_method === 'verified_supplier_sku' ? 'מאושר אוטומטית לפי מק״ט'
@@ -69,7 +86,8 @@ function gap(offer, myPrice) {
   const diff = offer.price - myPrice
   return { diff, pct: (diff / myPrice) * 100 }
 }
-const gapCls = (g, offer) => !g || !isFinal(offer) ? 'c-none' : g.diff < 0 ? 'c-cheaper' : g.diff > 0 ? 'c-pricier' : 'c-equal'
+const gapTone = g => !g ? 'c-none' : g.diff < 0 ? 'c-cheaper' : g.diff > 0 ? 'c-pricier' : 'c-equal'
+const gapCls = (g, offer) => isCalc(offer) ? gapTone(g) : 'c-none'
 
 export default function Competitors() {
   const [tab, setTab] = useState(() => { try { return localStorage.getItem('cmp-tab') || 'compare' } catch { return 'compare' } })
@@ -246,7 +264,7 @@ function ComparisonView({ onChanged }) {
   async function load() {
     setError('')
     const [m, s, p, pr, sa, sc] = await Promise.all([
-      supabase.from('v_competitor_matrix').select('*'),
+      fetchAll(() => supabase.from('v_competitor_matrix').select('*').order('product_id').order('offer_id', { nullsFirst: true })),
       supabase.from('competitor_stores').select('id, name, domain, enabled, priority').order('priority'),
       supabase.from('products').select('id, cost, supplier_discount_percent, cost_with_vat, extra_expenses, price, profit, margin_percent, wc_product_id, wc_parent_id, supplier_url, image_url, status, stock_status, stock_quantity, engraving_enabled, wc_removed_at'),
       // מוצרים שממתינים למחקר מתחרים, והניסיון האחרון של סריקת מחיר לכל התאמה (לסינון "סריקה נכשלה")
@@ -344,8 +362,6 @@ function ComparisonView({ onChanged }) {
   const cats = useMemo(() => [...new Set((rows || []).map(r => r.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he')), [rows])
   const subs = useMemo(() => [...new Set((rows || []).filter(r => !f.cat || r.category === f.cat).map(r => r.subcategory).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'he')), [rows, f.cat])
 
-  const shownStores = useMemo(() => (stores || []).filter(s => !f.store || s.id === f.store), [stores, f.store])
-
   const shown = useMemo(() => {
     const t = f.q.trim().toLowerCase()
     const list = (rows || []).filter(r => {
@@ -354,7 +370,7 @@ function ComparisonView({ onChanged }) {
       if (t && !r.name?.toLowerCase().includes(t) && !(r.sku || '').toLowerCase().includes(t)) return false
       const offers = r.offers.filter(o => (!f.store || o.store_id === f.store) && (!f.exact || o.match_type === 'exact'))
       if ((f.store || f.exact || f.withOffers) && !offers.length) return false
-      if (f.pricier && !offers.some(o => gap(o, r.price)?.diff < 0 && isFinal(o))) return false
+      if (f.pricier && !offers.some(o => isCalc(o) && gap(o, r.price)?.diff < 0)) return false
       if (f.noCost && hasCost(r)) return false
       if (f.state && !STATE_TESTS[f.state](r)) return false
       return true
@@ -377,7 +393,7 @@ function ComparisonView({ onChanged }) {
 
   if (rows === null) return <div className="loading">טוען השוואת מתחרים...</div>
 
-  const compared = rows.filter(r => r.offers.some(o => o.price != null && isFinal(o)))
+  const compared = rows.filter(r => r.offers.some(isCalc))
   const awaiting = rows.filter(r => r.offers.some(o => o.review_status === 'pending'))
   const cheaper = rows.filter(r => r.lowestGap && r.lowestGap.diff < 0)
   const iAmCheapest = rows.filter(r => r.lowestGap && r.lowestGap.diff > 0)
@@ -472,8 +488,8 @@ function ComparisonView({ onChanged }) {
               <th className="n">המחיר שלי</th>
               <th className="n">רווח (ללא מע״מ)</th>
               <th>הזול ביותר</th>
-              <th title="ממוצע המחירים של המתחרים (מחיר אחד לכל חנות, רק התאמות מאושרות), והמתחרה שהמחיר שלו הכי קרוב לממוצע">ממוצע מתחרים</th>
-              <th className="n">מתחרים</th>
+              <th title="ממוצע המחירים של המתחרים (מחיר אחד לכל חנות, רק התאמות מדויקות ומאושרות עם מחיר), והמתחרה שהמחיר שלו הכי קרוב לממוצע">ממוצע מתחרים</th>
+              <th className="n" title="כל הקישורים למתחרים שנמצאו ונשמרו למוצר, בכל סטטוס אישור, עם מחיר ובלי מחיר">מתחרים</th>
             </tr>
           </thead>
           <tbody>
@@ -484,7 +500,8 @@ function ComparisonView({ onChanged }) {
             )}
             {shown.map(r => {
               const isOpen = expanded.has(r.id)
-              const pricedStores = new Set(r.offers.filter(o => o.price != null && isFinal(o)).map(o => o.store_id)).size
+              const totalOffers = r.offers.length + r.rejected.length
+              const verified = r.offers.filter(isCalc).length
               const g = r.lowestGap
               return (
                 <Fragment key={r.id}>
@@ -514,14 +531,16 @@ function ComparisonView({ onChanged }) {
                     </td>
                     <td className="cmp-low">
                       {r.avgPrice != null ? (
-                        <div className={`cmp-low-box ${gapCls(r.avgGap, { review_status: 'approved' })}`} title={`ממוצע של ${r.avgStores} מתחרים`}>
+                        <div className={`cmp-low-box ${gapTone(r.avgGap)}`} title={`ממוצע של ${r.avgStores} מתחרים`}>
                           <b>{ils(r.avgPrice)}</b>
                           {r.avgGap && <span className="cmp-low-gap"><GapText g={r.avgGap} /></span>}
                           {r.avgNear && <div className="cmp-low-store">הקרוב: {r.avgNear.store_name} · {ils(r.avgNear.price)}</div>}
                         </div>
                       ) : <span className="cmp-dash">—</span>}
                     </td>
-                    <td className="n">{pricedStores || <span className="cmp-dash">0</span>}</td>
+                    <td className="n cmp-count-cell" title={offerBreakdown(r)}>
+                      {totalOffers ? <><b>{totalOffers}</b>{verified > 0 && <div className="cmp-sub">{verified} במחיר מאומת</div>}</> : <span className="cmp-dash">0</span>}
+                    </td>
                   </tr>
                   {isOpen && (
                     <tr className="cmp-expand">
@@ -531,7 +550,7 @@ function ComparisonView({ onChanged }) {
                             <button className="btn btn-primary" onClick={() => { setOpenAdd(false); setOpenId(r.id) }}>✎ פתיחת הדף המלא: עריכה, אישור התאמות והיסטוריה</button>
                             <button className="btn-add btn-outline" onClick={() => { setOpenAdd(true); setOpenId(r.id) }}>+ הוספת מתחרה למוצר</button>
                           </div>
-                          <LatestPrices row={r} stores={shownStores} />
+                          <AllOffers row={r} stores={stores || []} />
                         </div>
                       </td>
                     </tr>
@@ -545,8 +564,8 @@ function ComparisonView({ onChanged }) {
       <p className="cmp-legend">
         <span><i className="sw c-cheaper" /> המתחרה זול ממני</span>
         <span><i className="sw c-pricier" /> המתחרה יקר ממני</span>
-        <span><i className="sw c-none" /> התאמה שעוד לא אושרה (לא נכנסת לחישובים)</span>
-        <span>הפער מחושב מול המחיר שלי באתר, לא כולל משלוח וחריטה. לחיצה על שורה פותחת את המחירים אצל כל המתחרים.</span>
+        <span><i className="sw c-none" /> התאמה שאינה מדויקת ומאושרת (מוצגת, לא נכנסת לחישובים)</span>
+        <span>הזול ביותר, הממוצע והפערים מחושבים רק מהתאמות מדויקות ומאושרות עם מחיר, מול המחיר שלי באתר, לא כולל משלוח וחריטה. עמודת "מתחרים" סופרת את כל הקישורים שנשמרו. לחיצה על שורה פותחת את כולם.</span>
       </p>
 
       {open && <ProductDrawer key={open.id + (openAdd ? ':add' : '')} row={open} stores={stores || []} startAdding={openAdd} onClose={() => { setOpenId(null); setOpenAdd(false) }}
@@ -578,10 +597,10 @@ function ProductThumb({ src }) {
 }
 
 function withLowest(r) {
-  const priced = r.offers.filter(o => o.price != null && isFinal(o))
+  const priced = r.offers.filter(isCalc)
   r.lowest = priced.length ? priced.reduce((a, o) => (o.price < a.price ? o : a)) : null
   r.lowestGap = gap(r.lowest, r.price)
-  // ממוצע מתחרים: מחיר אחד לכל חנות (הזול שלה אם יש לה כמה התאמות מאושרות), והמתחרה שהמחיר שלו הכי קרוב לממוצע
+  // ממוצע מתחרים: מחיר אחד לכל חנות (הזול שלה אם יש לה כמה התאמות מדויקות ומאושרות), והמתחרה שהמחיר שלו הכי קרוב לממוצע
   const perStore = new Map()
   for (const o of priced) if (!perStore.has(o.store_id) || o.price < perStore.get(o.store_id).price) perStore.set(o.store_id, o)
   const vals = [...perStore.values()]
@@ -716,8 +735,8 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore, start
         </div>
         {!hasCost(row) && <p className="cmp-note">לא הוזנה עלות רכישה למוצר, ולכן לא מוצג רווח. אפשר להזין עלות בכרטיס המוצר.</p>}
 
-        <h3>מחיר אחרון אצל כל מתחרה</h3>
-        <LatestPrices row={row} stores={stores} />
+        <h3>כל המתחרים שנמצאו ({row.offers.length + row.rejected.length})</h3>
+        <AllOffers row={row} stores={stores} />
 
         <div className="cmp-h3-row">
           <h3>הצעות אצל מתחרים {pendingCount > 0 && <span className="cmp-tab-count">{pendingCount} ממתינים</span>}</h3>
@@ -730,7 +749,7 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore, start
         ) : (
           <div className="cmp-offer-list">
             {offers.map(o => {
-              const g = gap(o, row.price)
+              const g = isCalc(o) ? gap(o, row.price) : null
               const m = matchInfo(o.match_type)
               const notes = [o.variant_notes, o.engraving_notes, o.package_notes, o.shipping_notes, o.note].filter(Boolean)
               return (
@@ -819,81 +838,109 @@ function ProductDrawer({ row, stores, onClose, onPatch, onAdd, onAddStore, start
   )
 }
 
-// כל מתחרה פעם אחת עם המחיר האחרון שלו (בלי היסטוריה). בטבלה הראשית רק מתחרים שיש להם מחיר;
-// חנויות פעילות בלי הצעה או בלי מחיר מוצגות בנפרד, בקבוצה מקופלת "מתחרים ללא השוואה".
-// כשיש לחנות כמה הצעות למוצר: עדיפות למאושרת, ואז לזו שנבדקה אחרונה.
-// "הרווח שלו" = כמה המתחרה מרוויח במחיר שלו, בהנחה שהוא קונה מהספק באותה עלות שלי (אותה נוסחת רווח של המוצר, ללא מע״מ)
-function LatestPrices({ row, stores }) {
-  const best = new Map()
-  const rank = o => (o.review_status === 'approved' ? 2 : 1) * 1e13 + (o.checked_at ? new Date(o.checked_at).getTime() : 0)
-  for (const o of row.offers) {
-    const cur = best.get(o.store_id)
-    if (!cur || rank(o) > rank(cur)) best.set(o.store_id, o)
-  }
-  const list = stores.map(s => ({ store: s, offer: best.get(s.id) || null }))
-  for (const [id, o] of best) if (!stores.some(s => s.id === id)) list.push({ store: { id, name: o.store_name }, offer: o })
-  const priced = list.filter(x => x.offer?.price != null).sort((a, b) => a.offer.price - b.offer.price)
-  const rest = list.filter(x => x.offer?.price == null).sort((a, b) => (a.store.name || '').localeCompare(b.store.name || '', 'he'))
+// פירוט הקישורים למוצר לפי סטטוס (tooltip בעמודת "מתחרים")
+function offerBreakdown(r) {
+  const all = [...r.offers, ...r.rejected]
+  if (!all.length) return 'לא נשמרו מתחרים למוצר'
+  const n = f => all.filter(f).length
+  return [
+    `${all.length} קישורים נשמרו`,
+    `${n(isCalc)} במחיר מאומת (מדויק ומאושר)`,
+    `${n(o => o.review_status === 'pending')} ממתינים לאישור`,
+    `${n(o => o.price == null)} בלי מחיר שנסרק`,
+    n(isOos) ? `${n(isOos)} אזלו מהמלאי` : null,
+    r.rejected.length ? `${r.rejected.length} נדחו` : null,
+  ].filter(Boolean).join(' · ')
+}
+
+// סדר הצגה: מחיר מאומת (מדויק + מאושר) מהזול ליקר, אחר כך שאר הקישורים עם מחיר, אחר כך בלי מחיר, ונדחים בסוף
+const offerGroup = o => o.review_status === 'rejected' ? 3 : isCalc(o) ? 0 : o.price != null ? 1 : 2
+const sortOffers = list => [...list].sort((a, b) => offerGroup(a) - offerGroup(b)
+  || (a.price ?? Infinity) - (b.price ?? Infinity)
+  || (a.review_status === 'pending' ? 0 : 1) - (b.review_status === 'pending' ? 0 : 1)
+  || (a.store_name || '').localeCompare(b.store_name || '', 'he'))
+
+const AVAIL = { in_stock: { label: 'במלאי', cls: 'sup-in_stock' }, out_of_stock: { label: 'אזל מהמלאי', cls: 'sup-out_of_stock' } }
+
+// כל הקישורים למתחרים שנשמרו למוצר, בלי הגבלה ובלי איחוד לפי חנות: מאושרים, ממתינים, בלי מחיר ונדחים.
+// מינימום, ממוצע, פער והרווח במחיר שלו מחושבים רק להתאמה מדויקת ומאושרת עם מחיר (isCalc).
+// "הרווח שלו" = כמה המתחרה מרוויח במחיר שלו, בהנחה שהוא קונה מהספק באותה עלות שלי (אותה נוסחת רווח, ללא מע״מ)
+function AllOffers({ row, stores }) {
+  const list = sortOffers([...row.offers, ...row.rejected])
   const withCost = hasCost(row)
   const profitAt = price => calcProduct({ cost: row.cost, supplier_discount_percent: row.supplier_discount_percent, extra_expenses: row.extra_expenses, price })
   const mine = withCost && row.price > 0 ? profitAt(row.price) : null
-  if (!list.length) return <div className="cmp-empty">אין מתחרים במעקב.</div>
+  const found = new Set(list.map(o => o.store_id))
+  const missing = stores.filter(s => !found.has(s.id))
+  if (!list.length) return (
+    <div className="cmp-empty">לא נשמרו מתחרים למוצר הזה{stores.length ? ` (${stores.length} חנויות במעקב)` : ''}.</div>
+  )
+  const n = f => list.filter(f).length
   return (
     <>
-      {priced.length === 0 ? <div className="cmp-empty">אין עדיין מחיר שנסרק אצל אף מתחרה.</div> : (
-        <div className="table-wrap cmp-hist cmp-latest">
-          <table className="data-table">
-            <thead><tr><th>מתחרה</th><th>מחיר אחרון</th><th>פער ממני</th><th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי">הרווח שלו (בעלות שלי)</th><th title="הרווח שלי ליחידה (ללא מע״מ): המחיר שלי פחות מחיר הקנייה שלי">הרווח שלי</th><th>נבדק</th><th>התאמה</th></tr></thead>
-            <tbody>
-              {priced.map(({ store, offer: o }) => {
-                const g = isFinal(o) ? gap(o, row.price) : null
-                const c = withCost ? profitAt(o.price) : null
-                return (
-                  <tr key={store.id}>
-                    <td><b>{store.name}</b></td>
-                    <td>{o.url ? <a href={o.url} target="_blank" rel="noopener noreferrer">{ils(o.price)}</a> : ils(o.price)}{o.collection_method === 'manual' && <span className="cmp-offer-manual"> ✎</span>}</td>
-                    <td>{g ? <span className={g.diff < 0 ? 'neg' : g.diff > 0 ? 'pos' : ''}><GapText g={g} /></span> : '—'}</td>
-                    <td>{c ? (
-                      <span title={`המחיר שלו ${ils(o.price)}, ללא מע״מ ${ils(c.priceNoVat)} − עלות הקנייה שלי ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.shipCost ? ` − הובלה ${ils(c.shipCost)}` : ''}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · הרווח שלי היום: ${ils(mine.profit)}` : ''}`}>
-                        <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
-                      </span>
-                    ) : <span className="cmp-sub">חסרה עלות</span>}</td>
-                    <td>{mine ? (
-                      <span title={`המחיר שלי ${ils(row.price)} (ללא מע״מ ${ils(mine.priceNoVat)}) − מחיר הקנייה שלי ${ils(mine.costAfterDiscount)} − סליקה ${ils(mine.clearingFee)}${mine.shipCost ? ` − הובלה ${ils(mine.shipCost)}` : ''}${mine.extra ? ` − הוצאות נלוות ${ils(mine.extra)}` : ''}`}>
-                        <b className={mine.profit < 0 ? 'neg' : ''}>{ils(mine.profit)}</b> <span className="cmp-sub">({pct(mine.margin)})</span>
-                      </span>
-                    ) : '—'}</td>
-                    <td>{o.checked_at ? <span dir="ltr">{formatDateTime(o.checked_at)}</span> : '—'}</td>
-                    <td><ReviewBadge o={o} /></td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          {mine && <div className="cmp-sub" style={{ marginTop: 6 }}>הרווח שלי = המחיר שלי ({ils(row.price)}) פחות מחיר הקנייה שלי. הרווח שלו = המחיר שלו פחות אותו מחיר קנייה. ללא מע״מ, לפני משלוח.</div>}
-        </div>
-      )}
-      {rest.length > 0 && (
-        <details className="cmp-history">
-          <summary>
-            <span>מתחרים ללא השוואה</span>
-            <span className="cmp-sub">{rest.length} חנויות בלי מחיר שנסרק</span>
-          </summary>
-          <div className="table-wrap cmp-hist cmp-latest">
-            <table className="data-table">
-              <thead><tr><th>מתחרה</th><th>מצב</th><th>התאמה</th></tr></thead>
-              <tbody>
-                {rest.map(({ store, offer: o }) => (
-                  <tr key={store.id}>
-                    <td><b>{store.name}</b></td>
-                    <td>{o ? <>אין מחיר עדיין{o.url && <> · <a href={o.url} target="_blank" rel="noopener noreferrer">לעמוד ↗</a></>}</> : <span className="cmp-sub">לא נמצא המוצר</span>}</td>
-                    <td>{o ? <ReviewBadge o={o} /> : <span className="cmp-sub">אין התאמה</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
+      <div className="cmp-offers-sum">
+        <b>{list.length} מתחרים נשמרו</b>
+        <span className="cmp-review r-approved">{n(isCalc)} במחיר מאומת</span>
+        {n(o => o.review_status === 'pending') > 0 && <span className="cmp-review r-pending">{n(o => o.review_status === 'pending')} ממתינים לאישור</span>}
+        {n(o => o.price == null) > 0 && <span className="cmp-review r-none">{n(o => o.price == null)} בלי מחיר עדיין</span>}
+        {n(isOos) > 0 && <span className="sup-stock sup-out_of_stock">{n(isOos)} אזלו מהמלאי</span>}
+        {row.rejected.length > 0 && <span className="cmp-review r-rejected">{row.rejected.length} נדחו</span>}
+      </div>
+      <div className="table-wrap cmp-hist cmp-latest cmp-alloffers">
+        <table className="data-table">
+          <thead><tr>
+            <th>חנות</th><th>מחיר</th><th>פער ממני</th>
+            <th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי. רק להתאמה מדויקת ומאושרת">הרווח שלו (בעלות שלי)</th>
+            <th>מלאי</th><th>מק״ט אצל המתחרה</th><th>סוג התאמה</th><th>סטטוס אימות</th><th>סריקת מחיר אחרונה</th><th>קישור</th>
+          </tr></thead>
+          <tbody>
+            {list.map(o => {
+              const calc = isCalc(o)
+              const g = calc ? gap(o, row.price) : null
+              const c = calc && withCost ? profitAt(o.price) : null
+              const m = matchInfo(o.match_type)
+              const av = AVAIL[o.availability]
+              const cls = [o.review_status === 'rejected' ? 'is-rejected' : calc ? 'is-verified' : o.review_status === 'pending' ? 'is-pending' : '', isOos(o) ? 'is-oos' : ''].filter(Boolean).join(' ')
+              return (
+                <tr key={o.offer_id} className={cls}>
+                  <td>
+                    <b>{o.store_name || 'חנות לא פעילה'}</b>
+                    {o.title && <div className="cmp-sub cmp-offer-title" title={o.title}>{o.title}</div>}
+                  </td>
+                  <td className="cmp-nowrap">
+                    {o.price != null
+                      ? <><b className={calc ? '' : 'cmp-unverified'}>{ils(o.price)}</b>{o.collection_method === 'manual' && <span className="cmp-offer-manual"> ✎</span>}
+                          {!calc && o.review_status !== 'rejected' && <div className="cmp-sub">לא נכנס לחישוב</div>}
+                          {o.shipping_price != null && <div className="cmp-sub">משלוח {ils(o.shipping_price)}</div>}</>
+                      : <span className="cmp-dash">טרם נסרק מחיר</span>}
+                  </td>
+                  <td>{g ? <span className={g.diff < 0 ? 'neg' : g.diff > 0 ? 'pos' : ''}><GapText g={g} /></span> : '—'}</td>
+                  <td>{c ? (
+                    <span title={`המחיר שלו ${ils(o.price)}, ללא מע״מ ${ils(c.priceNoVat)} − עלות הקנייה שלי ${ils(c.costAfterDiscount)} − סליקה ${ils(c.clearingFee)}${c.shipCost ? ` − הובלה ${ils(c.shipCost)}` : ''}${c.extra ? ` − הוצאות נלוות ${ils(c.extra)}` : ''}${mine ? ` · הרווח שלי היום: ${ils(mine.profit)}` : ''}`}>
+                      <b className={c.profit < 0 ? 'neg' : ''}>{ils(c.profit)}</b> <span className="cmp-sub">({pct(c.margin)})</span>
+                    </span>
+                  ) : calc ? <span className="cmp-sub">חסרה עלות</span> : '—'}</td>
+                  <td>{av ? <span className={`sup-stock ${av.cls}`}>{av.label}</span> : <span className="cmp-sub">לא אומת</span>}</td>
+                  <td dir="ltr" className="cmp-sku">{o.sku || '—'}</td>
+                  <td><span className={`cmp-match ${isExact(o) ? 'm-exact' : m.cls}`}>{isExact(o) ? '✓ התאמה מדויקת' : m.label}</span></td>
+                  <td>
+                    <ReviewBadge o={o} />
+                    {o.sku_verification_source && o.sku_verification_source !== 'unverified' && <div className="cmp-skusrc ok" title={skuSourceLabel(o.sku_verification_source)}>🔒 מק״ט אומת</div>}
+                  </td>
+                  <td className="cmp-nowrap">
+                    {o.checked_at ? <span dir="ltr">{formatDateTime(o.checked_at)}</span> : <span className="cmp-sub">טרם נסרק</span>}
+                    {o.last_scan && o.last_scan !== 'success' && <div className="neg cmp-sub">ניסיון אחרון: {RESULT_LABEL[o.last_scan] || o.last_scan}</div>}
+                  </td>
+                  <td>{o.url ? <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>לעמוד המוצר ↗</a> : '—'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {mine && <div className="cmp-sub" style={{ marginTop: 6 }}>הרווח שלי היום: <b>{ils(mine.profit)}</b> ({pct(mine.margin)}) במחיר {ils(row.price)}. הרווח שלו = המחיר שלו פחות אותו מחיר קנייה. ללא מע״מ, לפני משלוח.</div>}
+      </div>
+      {missing.length > 0 && (
+        <div className="cmp-sub" style={{ marginTop: 6 }}>חנויות במעקב שלא נשמר בהן קישור למוצר ({missing.length}): {missing.map(s => s.name).join(', ')}</div>
       )}
     </>
   )
