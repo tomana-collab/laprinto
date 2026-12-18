@@ -9,8 +9,9 @@ import { calcProduct } from '../lib/pricing'
 // לשונית ההשוואה רק קוראת (v_competitor_matrix + competitor_stores + competitor_price_checks),
 // כתיבה מהממשק: review_status / review_notes ב-competitor_offers (אישור/דחייה),
 // הוספת חנות ל-competitor_stores, והוספת קישור ידני ל-competitor_offers (entry_method = 'manual').
-// רק התאמה מדויקת (match_type = 'exact'), מאושרת (approved) ועם מחיר תקף נכנסת לחישובי "הזול ביותר",
-// הממוצע, הפערים והסיכומים (isCalc). כל שאר הקישורים שנשמרו מוצגים ונספרים, אבל לא נכנסים לחישוב.
+// רק התאמה מאושרת (approved) עם מחיר תקף נכנסת לחישובי "הזול ביותר", הממוצע, הפערים והסיכומים (isCalc).
+// אישור = "זה אותו מוצר", ולכן התאמה מאושרת נחשבת מדויקת גם אם המחקר סימן אותה מועמד/דומה/וריאציה
+// (match_type במסד לא משתנה). כל שאר הקישורים שנשמרו מוצגים ונספרים, אבל לא נכנסים לחישוב.
 // אישור אוטומטי לפי מק״ט נעשה במסד (approval_method = 'verified_supplier_sku') — הממשק רק מציג אותו.
 
 const ils = n => n == null ? '—' : '₪' + Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })
@@ -31,9 +32,10 @@ const REVIEW = {
   rejected: { label: 'נדחה', cls: 'r-rejected' },
 }
 const isFinal = o => o.review_status === 'approved'
-const isExact = o => o.match_type === 'exact'
-// מחיר מאומת = התאמה מדויקת + מאושרת + מחיר תקף. רק אלה נכנסים למינימום, לממוצע ולפערים
-const isCalc = o => isFinal(o) && isExact(o) && Number(o.price) > 0
+// מדויקת = סומנה "זהה" במחקר, או שאושרה (ידנית או אוטומטית לפי מק״ט) כאותו מוצר
+const isExact = o => o.match_type === 'exact' || isFinal(o)
+// מחיר מאומת = התאמה מאושרת + מחיר תקף. רק אלה נכנסים למינימום, לממוצע ולפערים
+const isCalc = o => isFinal(o) && Number(o.price) > 0
 const isOos = o => o.availability === 'out_of_stock'
 
 // שליפה מלאה בעמודים: ה-API של Supabase מחזיר עד 1000 שורות לבקשה, ולכן בלי זה מתחרים נחתכים בשקט
@@ -368,7 +370,7 @@ function ComparisonView({ onChanged }) {
       if (f.cat && r.category !== f.cat) return false
       if (f.sub && r.subcategory !== f.sub) return false
       if (t && !r.name?.toLowerCase().includes(t) && !(r.sku || '').toLowerCase().includes(t)) return false
-      const offers = r.offers.filter(o => (!f.store || o.store_id === f.store) && (!f.exact || o.match_type === 'exact'))
+      const offers = r.offers.filter(o => (!f.store || o.store_id === f.store) && (!f.exact || isExact(o)))
       if ((f.store || f.exact || f.withOffers) && !offers.length) return false
       if (f.pricier && !offers.some(o => isCalc(o) && gap(o, r.price)?.diff < 0)) return false
       if (f.noCost && hasCost(r)) return false
@@ -488,7 +490,7 @@ function ComparisonView({ onChanged }) {
               <th className="n">המחיר שלי</th>
               <th className="n">רווח (ללא מע״מ)</th>
               <th>הזול ביותר</th>
-              <th title="ממוצע המחירים של המתחרים (מחיר אחד לכל חנות, רק התאמות מדויקות ומאושרות עם מחיר), והמתחרה שהמחיר שלו הכי קרוב לממוצע">ממוצע מתחרים</th>
+              <th title="ממוצע המחירים של המתחרים (מחיר אחד לכל חנות, רק התאמות מאושרות עם מחיר), והמתחרה שהמחיר שלו הכי קרוב לממוצע">ממוצע מתחרים</th>
               <th className="n" title="כל הקישורים למתחרים שנמצאו ונשמרו למוצר, בכל סטטוס אישור, עם מחיר ובלי מחיר">מתחרים</th>
             </tr>
           </thead>
@@ -564,8 +566,8 @@ function ComparisonView({ onChanged }) {
       <p className="cmp-legend">
         <span><i className="sw c-cheaper" /> המתחרה זול ממני</span>
         <span><i className="sw c-pricier" /> המתחרה יקר ממני</span>
-        <span><i className="sw c-none" /> התאמה שאינה מדויקת ומאושרת (מוצגת, לא נכנסת לחישובים)</span>
-        <span>הזול ביותר, הממוצע והפערים מחושבים רק מהתאמות מדויקות ומאושרות עם מחיר, מול המחיר שלי באתר, לא כולל משלוח וחריטה. עמודת "מתחרים" סופרת את כל הקישורים שנשמרו. לחיצה על שורה פותחת את כולם.</span>
+        <span><i className="sw c-none" /> התאמה שעוד לא אושרה (מוצגת, לא נכנסת לחישובים)</span>
+        <span>הזול ביותר, הממוצע והפערים מחושבים רק מהתאמות מאושרות עם מחיר (ידנית או אוטומטית לפי מק״ט), מול המחיר שלי באתר, לא כולל משלוח וחריטה. עמודת "מתחרים" סופרת את כל הקישורים שנשמרו. לחיצה על שורה פותחת את כולם.</span>
       </p>
 
       {open && <ProductDrawer key={open.id + (openAdd ? ':add' : '')} row={open} stores={stores || []} startAdding={openAdd} onClose={() => { setOpenId(null); setOpenAdd(false) }}
@@ -600,7 +602,7 @@ function withLowest(r) {
   const priced = r.offers.filter(isCalc)
   r.lowest = priced.length ? priced.reduce((a, o) => (o.price < a.price ? o : a)) : null
   r.lowestGap = gap(r.lowest, r.price)
-  // ממוצע מתחרים: מחיר אחד לכל חנות (הזול שלה אם יש לה כמה התאמות מדויקות ומאושרות), והמתחרה שהמחיר שלו הכי קרוב לממוצע
+  // ממוצע מתחרים: מחיר אחד לכל חנות (הזול שלה אם יש לה כמה התאמות מאושרות), והמתחרה שהמחיר שלו הכי קרוב לממוצע
   const perStore = new Map()
   for (const o of priced) if (!perStore.has(o.store_id) || o.price < perStore.get(o.store_id).price) perStore.set(o.store_id, o)
   const vals = [...perStore.values()]
@@ -845,7 +847,7 @@ function offerBreakdown(r) {
   const n = f => all.filter(f).length
   return [
     `${all.length} קישורים נשמרו`,
-    `${n(isCalc)} במחיר מאומת (מדויק ומאושר)`,
+    `${n(isCalc)} במחיר מאומת (מאושר עם מחיר)`,
     `${n(o => o.review_status === 'pending')} ממתינים לאישור`,
     `${n(o => o.price == null)} בלי מחיר שנסרק`,
     n(isOos) ? `${n(isOos)} אזלו מהמלאי` : null,
@@ -853,7 +855,7 @@ function offerBreakdown(r) {
   ].filter(Boolean).join(' · ')
 }
 
-// סדר הצגה: מחיר מאומת (מדויק + מאושר) מהזול ליקר, אחר כך שאר הקישורים עם מחיר, אחר כך בלי מחיר, ונדחים בסוף
+// סדר הצגה: מחיר מאומת (מאושר + מחיר) מהזול ליקר, אחר כך שאר הקישורים עם מחיר, אחר כך בלי מחיר, ונדחים בסוף
 const offerGroup = o => o.review_status === 'rejected' ? 3 : isCalc(o) ? 0 : o.price != null ? 1 : 2
 const sortOffers = list => [...list].sort((a, b) => offerGroup(a) - offerGroup(b)
   || (a.price ?? Infinity) - (b.price ?? Infinity)
@@ -863,7 +865,7 @@ const sortOffers = list => [...list].sort((a, b) => offerGroup(a) - offerGroup(b
 const AVAIL = { in_stock: { label: 'במלאי', cls: 'sup-in_stock' }, out_of_stock: { label: 'אזל מהמלאי', cls: 'sup-out_of_stock' } }
 
 // כל הקישורים למתחרים שנשמרו למוצר, בלי הגבלה ובלי איחוד לפי חנות: מאושרים, ממתינים, בלי מחיר ונדחים.
-// מינימום, ממוצע, פער והרווח במחיר שלו מחושבים רק להתאמה מדויקת ומאושרת עם מחיר (isCalc).
+// מינימום, ממוצע, פער והרווח במחיר שלו מחושבים רק להתאמה מאושרת עם מחיר (isCalc).
 // "הרווח שלו" = כמה המתחרה מרוויח במחיר שלו, בהנחה שהוא קונה מהספק באותה עלות שלי (אותה נוסחת רווח, ללא מע״מ)
 function AllOffers({ row, stores }) {
   const list = sortOffers([...row.offers, ...row.rejected])
@@ -890,7 +892,7 @@ function AllOffers({ row, stores }) {
         <table className="data-table">
           <thead><tr>
             <th>חנות</th><th>מחיר</th><th>פער ממני</th>
-            <th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי. רק להתאמה מדויקת ומאושרת">הרווח שלו (בעלות שלי)</th>
+            <th title="כמה המתחרה מרוויח במחיר שלו (ללא מע״מ), בהנחה שהוא קונה באותה עלות שלי. רק להתאמה מאושרת">הרווח שלו (בעלות שלי)</th>
             <th>מלאי</th><th>מק״ט אצל המתחרה</th><th>סוג התאמה</th><th>סטטוס אימות</th><th>סריקת מחיר אחרונה</th><th>קישור</th>
           </tr></thead>
           <tbody>
@@ -922,7 +924,10 @@ function AllOffers({ row, stores }) {
                   ) : calc ? <span className="cmp-sub">חסרה עלות</span> : '—'}</td>
                   <td>{av ? <span className={`sup-stock ${av.cls}`}>{av.label}</span> : <span className="cmp-sub">לא אומת</span>}</td>
                   <td dir="ltr" className="cmp-sku">{o.sku || '—'}</td>
-                  <td><span className={`cmp-match ${isExact(o) ? 'm-exact' : m.cls}`}>{isExact(o) ? '✓ התאמה מדויקת' : m.label}</span></td>
+                  <td>
+                    <span className={`cmp-match ${isExact(o) ? 'm-exact' : m.cls}`}>{o.match_type === 'exact' ? '✓ התאמה מדויקת' : isExact(o) ? '✓ אושרה כאותו מוצר' : m.label}</span>
+                    {isExact(o) && o.match_type !== 'exact' && <div className="cmp-sub">במחקר: {m.label}</div>}
+                  </td>
                   <td>
                     <ReviewBadge o={o} />
                     {o.sku_verification_source && o.sku_verification_source !== 'unverified' && <div className="cmp-skusrc ok" title={skuSourceLabel(o.sku_verification_source)}>🔒 מק״ט אומת</div>}
