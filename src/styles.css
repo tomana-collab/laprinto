@@ -1066,7 +1066,7 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .r-none{ background:var(--line); color:var(--ink-soft); }
 .cmp-alloffers{ overflow-x:auto; }
 .cmp-alloffers .data-table td{ vertical-align:top; }
-.cmp-alloffers .cmp-nowrap{ white-space:nowrap; }
+.cmp-alloffers .data-table td{ white-space:nowrap; }
 .cmp-alloffers .cmp-offer-title{ max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cmp-alloffers tr.is-verified > td:first-child{ box-shadow:inset -3px 0 0 var(--teal); }
 .cmp-alloffers tr.is-pending > td:first-child{ box-shadow:inset -3px 0 0 var(--amber); }
