@@ -1,4 +1,4 @@
-import { engravingText } from '../lib/orders'
+import { lineStockMap, lineStockTip, engravingText } from '../lib/orders'
 import ReadyButton from '../components/ReadyButton'
 import ProductImg from '../components/ProductImg'
 import ReplacedTag from '../components/ReplacedTag'
@@ -58,6 +58,14 @@ const stockOf = (extra, l) => {
   if (pid && extra.byId.has(pid) && (!l.sku || extra.skuById.get(pid) === l.sku)) return extra.byId.get(pid)
   return l.sku && extra.bySku.has(l.sku) ? extra.bySku.get(l.sku) : extra.byId.get(l.product_id)
 }
+// המלאי שמוצג בהזמנה: כל עוד לא סופקה, ההזמנה עצמה לא יורדת מהמספר, רק הזמנות פתוחות שנכנסו לפניה (order_line_stock).
+// הזמנה שסופקה: המלאי הפנוי כעת. short = אין מספיק להזמנה הזו
+const lineStockOf = (extra, l) => {
+  const q = extra?.lineStock?.get(l.id)
+  if (q) return { v: q.available, short: q.available < q.needed, tip: lineStockTip(q) }
+  const v = stockOf(extra, l)
+  return { v, short: v < 0, tip: 'המלאי הפנוי כעת' }
+}
 
 async function toggleSupplied(l, ui) {
   const { error } = await supabase.from('orders').update({ not_supplied: !l.not_supplied }).eq('id', l.id)
@@ -74,7 +82,7 @@ function OrderDetail({ row, nav, extra, ui }) {
         <tbody>
           {/* מוצרים שהוחלפו / לא לספק בסוף הרשימה */}
           {[...row.lines].sort((x, y) => (x.not_supplied ? 1 : 0) - (y.not_supplied ? 1 : 0)).map(l => {
-            const v = stockOf(extra, l)
+            const { v, short, tip } = lineStockOf(extra, l)
             return (
               <tr key={l.id} style={{ cursor: 'default' }}>
                 <td className={l.has_engraving && !l.not_supplied ? 'eng-cell' : undefined}>
@@ -84,7 +92,7 @@ function OrderDetail({ row, nav, extra, ui }) {
                 </td>
                 <td>{l.sku || '—'}</td>
                 <td>{l.quantity}</td>
-                <td>{l.not_supplied ? '—' : v === undefined ? '—' : <b className={v < 0 ? 'neg' : ''}>{v}</b>}</td>
+                <td>{l.not_supplied ? '—' : v === undefined ? '—' : <b className={short ? 'neg' : ''} title={tip}>{v}</b>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{!l.not_supplied && <><ReadyButton line={l} onChanged={ui?.reload} />{' '}</>}<button type="button" className="cmp-tool" title={l.not_supplied ? 'להחזיר: המוצר יסופק' : 'לא לספק את המוצר (הכסף וההזמנה לא משתנים)'} onClick={() => toggleSupplied(l, ui)}>{l.not_supplied ? '↺ יסופק' : '✕ לא לספק'}</button></td>
               </tr>
             )
@@ -343,12 +351,14 @@ export const MODULES = {
     modalWide: true,
     // מלאי קיים לכל מוצר, כדי להציג אותו ליד כל שורת הזמנה (מקושר לפי מק"ט כמו ב-view של המלאי, ואם אין — לפי המוצר)
     extraLoad: async supabase => {
-      const [{ data: prods }, { data: stock }, { data: merges }, { data: logs }] = await Promise.all([
+      const [{ data: prods }, { data: stock }, { data: merges }, { data: logs }, { data: queue }] = await Promise.all([
         supabase.from('products').select('id, sku, wc_product_id, wc_parent_id'),
         supabase.from('product_stock').select('product_id, stock'),
         supabase.from('product_merges').select('from_product_id, into_product_id'),
         supabase.from('order_status_log').select('order_key, kind, changed_at').eq('kind', 'טיפול').order('changed_at', { ascending: false }).limit(5000),
+        supabase.from('order_line_stock').select('line_id, available, needed, ahead'),
       ])
+      const lineStock = lineStockMap(queue)
       // מתי עודכן לאחרונה סטטוס הטיפול של כל הזמנה (לעמודת הסטטוס)
       const lastHandling = new Map()
       for (const l of logs || []) if (!lastHandling.has(l.order_key)) lastHandling.set(l.order_key, l.changed_at)
@@ -358,7 +368,7 @@ export const MODULES = {
       const parents = new Set((prods || []).map(p => p.wc_parent_id).filter(Boolean)) // מוצר ראשי של וריאציות לא משמש לחיפוש לפי מק"ט
       const bySku = new Map()
       for (const p of prods || []) if (p.sku && !parents.has(p.wc_product_id) && !merged.has(p.id) && !bySku.has(p.sku)) bySku.set(p.sku, byId.get(p.id) ?? 0)
-      return { byId, bySku, skuById, merged, lastHandling }
+      return { byId, bySku, skuById, merged, lastHandling, lineStock }
     },
     fields: [
       // מוצר/מחיר/כמות מסונכרנים מהאתר — מוצגים לעריכה רק בהזמנה ידנית
@@ -506,10 +516,10 @@ export const MODULES = {
           // מוצר שסומן "לא לספק" לא נספר (לא יורד מהמלאי)
           const live = row.lines.filter(l => !l.not_supplied)
           if (!live.length) return '—'
-          const vals = live.map(l => stockOf(extra, l))
-          // מלאי נוכחי כבר מנוכה מההזמנות הפתוחות. 0 = נשאר בדיוק למה שהוזמן; שלילי = חוסר
-          if (row.lines.length === 1) return vals[0] === undefined ? '—' : <span className={vals[0] < 0 ? 'neg' : ''}>{vals[0]}</span>
-          const short = vals.filter(v => v !== undefined && v < 0).length
+          const vals = live.map(l => lineStockOf(extra, l))
+          // המספר לא כולל את ההזמנה הזו עצמה, ולכן חוסר = פחות ממה שהוזמן בה
+          if (row.lines.length === 1) return vals[0].v === undefined ? '—' : <span className={vals[0].short ? 'neg' : ''} title={vals[0].tip}>{vals[0].v}</span>
+          const short = vals.filter(x => x.short).length
           return short ? <span className="neg" title="מוצרים בהזמנה שאין להם מלאי">חסר ב-{short}</span> : <span className="pos">✓ במלאי</span>
         },
       },

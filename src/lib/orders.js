@@ -89,3 +89,7 @@ export function readyCount(order) {
   const live = (order.lines || [order]).filter(l => !l.not_supplied)
   return { ready: live.filter(l => l.ready_at).length, total: live.length }
 }
+
+// מלאי לשורת הזמנה שעוד לא סופקה (view order_line_stock): לא כולל את ההזמנה עצמה, אחרי הורדת הזמנות פתוחות שנכנסו לפניה
+export const lineStockMap = rows => new Map((rows || []).map(x => [x.line_id, { available: Number(x.available) || 0, needed: Number(x.needed) || 0, ahead: Number(x.ahead) || 0 }]))
+export const lineStockTip = q => `המלאי אצלנו, בלי להוריד את ההזמנה הזו${q.ahead ? ` · ${q.ahead} שמורות להזמנות שנכנסו לפניה` : ''}${q.available < q.needed ? ` · חסרות ${q.needed - q.available} יחידות להזמנה` : ''}`

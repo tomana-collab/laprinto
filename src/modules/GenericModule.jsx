@@ -8,7 +8,7 @@ import ExportButtons from '../components/ExportButtons'
 import { printPackingSlip } from '../lib/exportPdf'
 import ProductImg from '../components/ProductImg'
 import ReplacedTag from '../components/ReplacedTag'
-import { groupOrders, engravingText, variationText } from '../lib/orders'
+import { lineStockMap, lineStockTip, groupOrders, engravingText, variationText } from '../lib/orders'
 import ProductStock from '../components/ProductStock'
 import BundleModal from '../components/BundleModal'
 import ReadyButton from '../components/ReadyButton'
@@ -657,19 +657,24 @@ function OrderLines({ order, onChanged }) {
   const lines = order.lines || [order]
   const [engEdit, setEngEdit] = useState(null) // { id, text }
   const [replacing, setReplacing] = useState([]) // מזהי שורות שמחליפים להן את המוצר: אפשר כמה יחד, כל אחת בחלון משלה
-  // מלאי זמין לכל מוצר (product_stock.stock = פנוי אחרי כל ההזמנות הפתוחות, כולל זו). מוצר שאוחד מציג את המלאי של המוצר שאליו אוחד
+  // מלאי לכל שורה: כל עוד ההזמנה לא סופקה היא עצמה לא יורדת, רק הזמנות שנכנסו לפניה (order_line_stock). הזמנה שסופקה: המלאי הפנוי כעת (product_stock). מוצר שאוחד מציג את המלאי של המוצר שאליו אוחד
   const [stockMap, setStockMap] = useState(null) // product_id → { stock, reserved }
-  const lineIdsKey = lines.map(l => `${l.product_id}:${l.quantity}:${l.not_supplied}`).join(",")
+  const [lineStock, setLineStock] = useState(new Map()) // line_id → { available, needed, ahead }
+  const lineIdsKey = lines.map(l => `${l.id}:${l.product_id}:${l.quantity}:${l.not_supplied}:${l.handling_status || ''}:${l.wc_status || ''}`).join(",")
   useEffect(() => {
     const ids = [...new Set(lines.map(l => l.product_id).filter(Boolean))]
     if (!ids.length) { setStockMap(new Map()); return }
     let alive = true
-    supabase.from('product_merges').select('from_product_id, into_product_id').in('from_product_id', ids).then(({ data: mg }) => {
+    Promise.all([
+      supabase.from('product_merges').select('from_product_id, into_product_id').in('from_product_id', ids),
+      supabase.from('order_line_stock').select('line_id, available, needed, ahead').in('line_id', lines.map(l => l.id)),
+    ]).then(([{ data: mg }, { data: queue }]) => {
       const into = new Map((mg || []).map(x => [x.from_product_id, x.into_product_id]))
       const target = id => into.get(id) || id
       supabase.from('product_stock').select('product_id, stock, reserved').in('product_id', [...new Set(ids.map(target))]).then(({ data }) => {
         if (!alive) return
         const byId = new Map((data || []).map(x => [x.product_id, { stock: Number(x.stock) || 0, reserved: Number(x.reserved) || 0 }]))
+        setLineStock(lineStockMap(queue))
         setStockMap(new Map(ids.map(id => [id, byId.get(target(id)) || { stock: 0, reserved: 0 }])))
       })
     })
@@ -678,10 +683,11 @@ function OrderLines({ order, onChanged }) {
   const stockCell = l => {
     if (l.not_supplied || !l.product_id) return '—'
     if (stockMap === null) return <span className="cmp-sub">…</span>
+    const q = lineStock.get(l.id)
+    if (q) return <b className={q.available < q.needed ? 'neg' : 'pos'} title={lineStockTip(q)}>{q.available}</b>
     const v = stockMap.get(l.product_id)
     if (!v) return '—'
-    return <b className={v.stock < 0 ? 'neg' : v.stock === 0 ? 'cmp-missing' : 'pos'}
-      title={v.stock < 0 ? `חסרות ${-v.stock} יחידות: הוזמן יותר ממה שיש במחסן` : `פנוי במחסן אחרי כל ההזמנות הפתוחות (כולל זו)${v.reserved ? ` · ${v.reserved} שמורות להזמנות פתוחות` : ''}`}>{v.stock}</b>
+    return <b className={v.stock < 0 ? 'neg' : v.stock === 0 ? 'cmp-missing' : 'pos'} title="המלאי הפנוי כעת">{v.stock}</b>
   }
   const replaced = replacedLineIds(lines)
   const giveIds = giveawayLineIds(lines)
@@ -829,7 +835,7 @@ function OrderLines({ order, onChanged }) {
     <div className="table-wrap" style={{ margin: '12px 0' }}>
       <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="פנוי במחסן אחרי כל ההזמנות הפתוחות, כולל ההזמנה הזו">מלאי זמין</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="המלאי אצלנו בלי להוריד את ההזמנה הזו. הזמנות פתוחות שנכנסו לפניה כבר ירדו">מלאי קיים</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
         <tbody>
           {active.map(renderLine)}
@@ -844,7 +850,7 @@ function OrderLines({ order, onChanged }) {
         <div className="table-wrap ns-table" style={{ margin: '6px 0 12px' }}>
           <table className="data-table">
         <thead>
-          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="פנוי במחסן אחרי כל ההזמנות הפתוחות, כולל ההזמנה הזו">מלאי זמין</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
+          <tr><th>מוצר</th><th>מק"ט</th><th>כמות</th><th title="המלאי אצלנו בלי להוריד את ההזמנה הזו. הזמנות פתוחות שנכנסו לפניה כבר ירדו">מלאי קיים</th><th title="מחיר ליחידה באתר, לפני הנחת קופון, כולל מע״מ">מחיר באתר</th><th>הנחת קופון</th><th title="מה ששולם בפועל: מחיר באתר × כמות פחות הקופון">מחיר מכירה</th><th title="מחיר קנייה ביום המכירה, ללא מע״מ">עלות (ללא מע״מ)</th><th title="מחיר מכירה ללא מע״מ פחות העלות ללא מע״מ. בלי משלוח ועמלת סליקה">רווח ללא מע״מ (לפני משלוח ועמלה)</th><th></th></tr>
         </thead>
             <tbody>{inactive.map(renderLine)}</tbody>
           </table>
