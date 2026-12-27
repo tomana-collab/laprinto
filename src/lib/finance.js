@@ -73,6 +73,8 @@ export function periodFinance({ orders, receipts, expenses, writeoffs, adSpend =
   const grossVat = periodIncomeVat - purchasesVat
   const profitVat = grossVat - otherVat - financingVat - clearingVat
   return {
+    // ממוצע רווח להזמנה (ללא מע״מ): רק הזמנות שיש עלות לכל המוצרים שלהן, בלי סיטונאות ונלקח בעלות
+    avgOrderProfit: known.length ? grossProfit / known.length : 0,
     purchasesVat, financingVat, financingManual, adsGoogle, adsMeta, otherVat, clearingVat, grossVat, profitVat, profitNoVat: profitVat / (1 + VAT_RATE),
     orders: groups.length, units: sum(groups, g => Number(g.quantity) || 0), unknownCount: calcs.length - known.length, estimatedShip: calcs.filter(c => c.shipEstimated).length, discount: sum(calcs, c => c.discount), ordersIncome, ordersIncomeVat, saleKnown, shipPaidKnown, cogs, shipKnown, fees, grossProfit,
     wholesaleUnits, wholesaleSales, wholesaleCost, wholesaleProfit, takenUnits, takenPaid, takenCost, takenProfit,

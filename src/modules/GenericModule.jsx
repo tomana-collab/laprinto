@@ -524,6 +524,10 @@ function OrdersSummary({ rows: allRows }) {
           <span>רווח ממכירות{f?.unknownCount > 0 ? ` (${f.unknownCount} הזמנות בלי עלות)` : ''}{f?.estimatedShip > 0 ? ` · ${f.estimatedShip} הזמנות עם משלוח לפי ממוצע (לא נבחרה חברת שליחויות)` : ''} · הזמנות {f ? money(f.grossProfit) : '...'}{f?.wholesaleUnits ? ` + סיטונאות ${money(f.wholesaleProfit)}` : ''}{f?.takenUnits ? ` + נלקח בעלות ${money(f.takenProfit)}` : ''}</span>
           <b className={profitAll >= 0 ? 'pos' : 'neg'}>{f ? money(profitAll) : '...'} <small>ללא מע״מ</small></b>
         </div>
+        <div className="summary-card">
+          <span>ממוצע רווח להזמנה{f?.unknownCount > 0 ? ' (בלי הזמנות שחסרה בהן עלות)' : ''}</span>
+          <b className={!f || f.avgOrderProfit >= 0 ? 'pos' : 'neg'}>{f ? money(f.avgOrderProfit) : '...'} <small>ללא מע״מ</small></b>
+        </div>
       </div>
     </>
   )

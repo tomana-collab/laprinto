@@ -93,7 +93,7 @@ export default function Dashboard() {
     { label: 'סה״כ קניות מספקים כולל מע״מ', note: 'תעודות הספקים בתקופה, אחרי החזרות', value: f.purchasesVat, cost: true },
     { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true },
     // אותו מספר כמו "רווח ממכירות" בעמוד ההזמנות (OrdersSummary), ללא מע״מ. לידיעה בלבד: לא נכנס לרווח הסופי
-    { label: 'רווח מכירות בפועל (ללא מע״מ)', note: `כמו בעמוד ההזמנות: מה שמכרת פחות מחיר הקנייה של מה שנמכר, אחרי משלוח וסליקה${f.unknownCount ? ` · ${f.unknownCount} הזמנות עם מוצר בלי עלות לא נספרו` : ''}`, value: f.grossProfit + f.wholesaleProfit + f.takenProfit, signed: true, stockAfter: true },
+    { id: 'salesProfit', label: `רווח מכירות בפועל (ללא מע״מ) · ממוצע ${ils(f.avgOrderProfit)} להזמנה`, note: `כמו בעמוד ההזמנות: מה שמכרת פחות מחיר הקנייה של מה שנמכר, אחרי משלוח וסליקה${f.unknownCount ? ` · ${f.unknownCount} הזמנות עם מוצר בלי עלות לא נספרו` : ''}`, value: f.grossProfit + f.wholesaleProfit + f.takenProfit, signed: true, stockAfter: true },
     { label: 'סה״כ קניות שונות שלא בספקים', note: 'הוצאות כלליות, בלי מימון', value: f.otherVat, cost: true },
     { label: 'סה״כ הוצאות מימון', note: financingNote, value: f.financingVat, cost: true },
     { label: 'סה״כ הוצאות סליקה', note: '0.75% ועוד מע״מ, מחושב מההזמנות', value: f.clearingVat, cost: true },
@@ -132,7 +132,7 @@ export default function Dashboard() {
           <table className="data-table profit-table">
             <tbody>
               {profitRows.map(r => (
-                <Fragment key={r.label}>
+                <Fragment key={r.id || r.label}>
                   <tr className={r.total ? 'profit-total' : ''}>
                     <th scope="row">{r.label}{r.note && <small>{r.note}</small>}</th>
                     <td className={r.total || r.signed ? (r.value >= 0 ? 'pos' : 'neg') : ''}>{ils(r.cost && Math.round(r.value) ? -r.value : r.value)}</td>
