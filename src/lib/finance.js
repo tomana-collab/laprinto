@@ -9,7 +9,8 @@ const day = v => String(v || '').slice(0, 10)
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0)
 const r2 = n => Math.round(n * 100) / 100
 
-export function periodFinance({ orders, receipts, expenses, writeoffs }, rawFrom, to = '') {
+// adSpend (רק בדשבורד) = [{ date, platform, spend }] מ-ad_spend_daily, אחרי תוספת מע״מ אם הוגדרה
+export function periodFinance({ orders, receipts, expenses, writeoffs, adSpend = [] }, rawFrom, to = '') {
   const from = [rawFrom, FINANCE_START].sort().pop()
   const sales = orders.filter(isCountedOrder)
   const periodSales = sales.filter(o => { const d = day(o.order_date); return d >= from && (!to || d < to) })
@@ -61,13 +62,18 @@ export function periodFinance({ orders, receipts, expenses, writeoffs }, rawFrom
   // הסליקה על כל ההזמנות (גם כשחסרה עלות מוצר). העמלה נשמרת ללא מע״מ, ולכן מוסיפים לה מע״מ
   const periodIncomeVat = ordersIncomeVat + (takenPaid + wholesaleSales) * (1 + VAT_RATE)
   const purchasesVat = receiptsVat - returned * (1 + VAT_RATE)
-  const financingVat = sum(general.filter(e => e.category === FINANCING), e => Number(e.amount) || 0)
-  const otherVat = sum(general, e => Number(e.amount) || 0) - financingVat
+  // מימון = הוצאות פרסום: גוגל ומטא (אוטומטי), ועוד הוצאות שנרשמו ידנית בקטגוריה "מימון"
+  const financingManual = sum(general.filter(e => e.category === FINANCING), e => Number(e.amount) || 0)
+  const adsIn = adSpend.filter(a => inRange(day(a.date)))
+  const adsGoogle = sum(adsIn.filter(a => a.platform === 'google'), a => Number(a.spend) || 0)
+  const adsMeta = sum(adsIn.filter(a => a.platform === 'meta'), a => Number(a.spend) || 0)
+  const financingVat = financingManual + adsGoogle + adsMeta
+  const otherVat = sum(general, e => Number(e.amount) || 0) - financingManual
   const clearingVat = sum(calcs, c => c.fee) * (1 + VAT_RATE)
   const grossVat = periodIncomeVat - purchasesVat
   const profitVat = grossVat - otherVat - financingVat - clearingVat
   return {
-    purchasesVat, financingVat, otherVat, clearingVat, grossVat, profitVat, profitNoVat: profitVat / (1 + VAT_RATE),
+    purchasesVat, financingVat, financingManual, adsGoogle, adsMeta, otherVat, clearingVat, grossVat, profitVat, profitNoVat: profitVat / (1 + VAT_RATE),
     orders: groups.length, units: sum(groups, g => Number(g.quantity) || 0), unknownCount: calcs.length - known.length, estimatedShip: calcs.filter(c => c.shipEstimated).length, discount: sum(calcs, c => c.discount), ordersIncome, ordersIncomeVat, saleKnown, shipPaidKnown, cogs, shipKnown, fees, grossProfit,
     wholesaleUnits, wholesaleSales, wholesaleCost, wholesaleProfit, takenUnits, takenPaid, takenCost, takenProfit,
     writeoffUnits, writeoffCost, giveUnits, giveCost, returned, periodIncome, periodIncomeVat,

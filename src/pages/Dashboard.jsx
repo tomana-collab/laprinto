@@ -35,17 +35,21 @@ export default function Dashboard() {
     try { setStock((await loadSimpleStock()).filter(r => r.stock > 0)) } catch { setStock(s => s || false) }
   }
   async function load() {
-    const [tasks, expenses, receipts, orders, writeoffs] = await Promise.all([
+    const [tasks, expenses, receipts, orders, writeoffs, ads, adsVat] = await Promise.all([
       supabase.from('tasks').select('*, team_members(full_name)'),
       supabase.from('expenses').select('*, team_members(full_name)'),
       supabase.from('stock_receipts').select('doc_date, created_at, stock_receipt_items(quantity, unit_cost, discount_percent)'),
       supabase.from('orders').select('id, wc_order_id, merged_into_wc_order_id, cost_at_sale, total_amount, discount_amount, quantity, order_date, order_number, sku, product_name, wc_status, not_supplied, manual_line, product_id, replaces_line_id, is_promo, shipping_total, shipping_method, shipping_company, products(name, product_url, cost_with_vat, extra_expenses)').order('order_date', { ascending: false }),
       supabase.from('stock_writeoffs').select('quantity, unit_cost, unit_price, kind, created_at, sold_date, products(cost_with_vat)'),
+      supabase.from('ad_spend_daily').select('date, platform, spend').order('date', { ascending: false }),
+      supabase.from('app_settings').select('key, value').like('key', 'ads_vat_%'),
     ])
-    const firstError = [tasks, expenses, receipts, orders, writeoffs].find(r => r.error)
+    const firstError = [tasks, expenses, receipts, orders, writeoffs, ads, adsVat].find(r => r.error)
     if (firstError) { setError(firstError.error.message); return }
     setError('')
-    setData({ tasks: tasks.data, expenses: expenses.data, receipts: receipts.data, orders: orders.data, writeoffs: writeoffs.data })
+    const vatOf = platform => 1 + (Number(adsVat.data.find(x => x.key === `ads_vat_${platform}`)?.value) || 0) / 100
+    const adSpend = ads.data.map(a => ({ ...a, spend: Number(a.spend) * vatOf(a.platform) }))
+    setData({ tasks: tasks.data, expenses: expenses.data, receipts: receipts.data, orders: orders.data, writeoffs: writeoffs.data, adSpend })
   }
   useEffect(() => { load() }, [])
   useEffect(() => { loadStock() }, [])
@@ -78,13 +82,16 @@ export default function Dashboard() {
   const from = [rawFrom, FINANCE_START].sort().pop()
   const f = periodFinance(data, from, to)
   const periodLabel = P.label
+  // adSpend ממוין מהחדש לישן: התאריך הראשון הוא היום האחרון שיש עליו נתונים
+  const adsUntil = data.adSpend[0]?.date
+  const financingNote = [`גוגל ${ils(f.adsGoogle)} · מטא ${ils(f.adsMeta)}`, f.financingManual ? `נרשם ידנית ${ils(f.financingManual)}` : '', adsUntil ? `נתוני פרסום עד ${formatDate(adsUntil)}` : 'עוד לא התקבלו נתוני פרסום'].filter(Boolean).join(' · ')
   // טבלת הרווח: הכול כולל מע״מ, והשורה האחרונה היא הרווח חלקי 1.18
   const profitRows = [
     { label: 'מכירות כולל מע״מ', note: 'הזמנות (כולל משלוח ששולם), סיטונאות ומוצרים שנלקחו בעלות', value: f.periodIncomeVat },
     { label: 'סה״כ קניות מספקים כולל מע״מ', note: 'תעודות הספקים בתקופה, אחרי החזרות', value: f.purchasesVat, cost: true },
     { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true, stockAfter: true },
     { label: 'סה״כ קניות שונות שלא בספקים', note: 'הוצאות כלליות, בלי מימון', value: f.otherVat, cost: true },
-    { label: 'סה״כ הוצאות מימון', note: 'הוצאות בקטגוריה "מימון"', value: f.financingVat, cost: true },
+    { label: 'סה״כ הוצאות מימון', note: financingNote, value: f.financingVat, cost: true },
     { label: 'סה״כ הוצאות סליקה', note: '0.75% ועוד מע״מ, מחושב מההזמנות', value: f.clearingVat, cost: true },
     { label: 'סה״כ רווח כולל מע״מ', value: f.profitVat, total: true },
     { label: 'סה״כ רווח לא כולל מע״מ', note: 'הרווח כולל מע״מ חלקי 1.18', value: f.profitNoVat, total: true },

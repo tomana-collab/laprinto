@@ -4,7 +4,7 @@ import { formatDateTime } from '../lib/format'
 
 // התראה בראש הפורטל כשמשימה אוטומטית נכשלה או לא רצה במועד.
 // מקור: job_runs — הריצה האחרונה של כל משימה, ובדיקת התקינות היומית (09:00).
-const LABEL = { wc_sync: 'סנכרון WooCommerce', price_scan: 'סריקת מחירי מתחרים', supplier_stock: 'בדיקת מלאי ספק', health_check: 'בדיקת תקינות יומית' }
+const LABEL = { wc_sync: 'סנכרון WooCommerce', price_scan: 'סריקת מחירי מתחרים', supplier_stock: 'בדיקת מלאי ספק', ad_spend: 'משיכת הוצאות פרסום', health_check: 'בדיקת תקינות יומית' }
 
 export default function JobAlert() {
   const [problems, setProblems] = useState([])
@@ -20,10 +20,11 @@ export default function JobAlert() {
         // תקלה מבדיקת התקינות לא מוצגת אם המשימה רצה בהצלחה אחרי הבדיקה (למשל סנכרון ידני שהצליח)
         const fixedSince = job => latest[job]?.status === 'success' && latest[job].started_at > health.started_at
         if (health?.status === 'failed') for (const e of health.errors || []) if (!fixedSince(e.job)) list.push({ key: health.id + e.error, text: e.error, at: health.started_at })
-        for (const t of ['wc_sync', 'price_scan']) {
+        for (const t of ['wc_sync', 'price_scan', 'ad_spend']) {
           const r = latest[t]
           // כישלון חדש יותר מבדיקת התקינות האחרונה (או שעוד לא הייתה בדיקה)
-          if (r?.status === 'failed' && (!health || r.started_at > health.started_at)) list.push({ key: r.id, text: `${LABEL[t]}: נכשלה`, at: r.started_at })
+          // משיכת הוצאות הפרסום לא נבדקת בבדיקת התקינות, ולכן הכישלון האחרון שלה מוצג תמיד
+          if (r?.status === 'failed' && (t === 'ad_spend' || !health || r.started_at > health.started_at)) list.push({ key: r.id, text: `${LABEL[t]}: נכשלה`, at: r.started_at })
         }
         setProblems(list)
       })
