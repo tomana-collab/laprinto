@@ -91,7 +91,8 @@ export default function Dashboard() {
   const profitRows = [
     { label: 'מכירות כולל מע״מ', note: salesNote, value: f.periodIncomeVat },
     { label: 'סה״כ קניות מספקים כולל מע״מ', note: 'תעודות הספקים בתקופה, אחרי החזרות', value: f.purchasesVat, cost: true },
-    { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true, stockAfter: true },
+    { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true },
+    { label: 'רווח מכירות', note: `מה שנמכר ${ils(f.soldVat)} פחות מה שהוא עלה בקנייה ${ils(f.soldCostVat)}, כולל מע״מ, בלי משלוח${f.unknownCount ? ` · ${f.unknownCount} הזמנות עם מוצר בלי עלות לא נספרו` : ''}. לא נכנס לחישוב הרווח הסופי`, value: f.salesProfitVat, signed: true, stockAfter: true },
     { label: 'סה״כ קניות שונות שלא בספקים', note: 'הוצאות כלליות, בלי מימון', value: f.otherVat, cost: true },
     { label: 'סה״כ הוצאות מימון', note: financingNote, value: f.financingVat, cost: true },
     { label: 'סה״כ הוצאות סליקה', note: '0.75% ועוד מע״מ, מחושב מההזמנות', value: f.clearingVat, cost: true },
@@ -133,7 +134,7 @@ export default function Dashboard() {
                 <Fragment key={r.label}>
                   <tr className={r.total ? 'profit-total' : ''}>
                     <th scope="row">{r.label}{r.note && <small>{r.note}</small>}</th>
-                    <td className={r.total ? (r.value >= 0 ? 'pos' : 'neg') : ''}>{ils(r.cost && Math.round(r.value) ? -r.value : r.value)}</td>
+                    <td className={r.total || r.signed ? (r.value >= 0 ? 'pos' : 'neg') : ''}>{ils(r.cost && Math.round(r.value) ? -r.value : r.value)}</td>
                   </tr>
                   {r.stockAfter && (
                     <tr className="profit-stock">
