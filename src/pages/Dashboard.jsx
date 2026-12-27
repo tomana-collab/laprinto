@@ -92,11 +92,12 @@ export default function Dashboard() {
     { label: 'מכירות כולל מע״מ', note: salesNote, value: f.periodIncomeVat },
     { label: 'סה״כ קניות מספקים כולל מע״מ', note: 'תעודות הספקים בתקופה, אחרי החזרות', value: f.purchasesVat, cost: true },
     { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true },
-    { label: 'רווח מכירות', note: `מה שנמכר ${ils(f.soldVat)} פחות מה שהוא עלה בקנייה ${ils(f.soldCostVat)}, כולל מע״מ, בלי משלוח${f.unknownCount ? ` · ${f.unknownCount} הזמנות עם מוצר בלי עלות לא נספרו` : ''}`, value: f.salesProfitVat, signed: true, stockAfter: true },
+    // אותו מספר כמו "רווח ממכירות" בעמוד ההזמנות (OrdersSummary), ללא מע״מ. לידיעה בלבד: לא נכנס לרווח הסופי
+    { label: 'רווח מכירות בפועל (ללא מע״מ)', note: `כמו בעמוד ההזמנות: מה שמכרת פחות מחיר הקנייה של מה שנמכר, אחרי משלוח וסליקה${f.unknownCount ? ` · ${f.unknownCount} הזמנות עם מוצר בלי עלות לא נספרו` : ''}`, value: f.grossProfit + f.wholesaleProfit + f.takenProfit, signed: true, stockAfter: true },
     { label: 'סה״כ קניות שונות שלא בספקים', note: 'הוצאות כלליות, בלי מימון', value: f.otherVat, cost: true },
     { label: 'סה״כ הוצאות מימון', note: financingNote, value: f.financingVat, cost: true },
     { label: 'סה״כ הוצאות סליקה', note: '0.75% ועוד מע״מ, מחושב מההזמנות', value: f.clearingVat, cost: true },
-    { label: 'סה״כ רווח כולל מע״מ', note: 'רווח מכירות פחות קניות שונות, מימון וסליקה', value: f.profitVat, total: true },
+    { label: 'סה״כ רווח כולל מע״מ', value: f.profitVat, total: true },
     { label: 'סה״כ רווח לא כולל מע״מ', note: 'הרווח כולל מע״מ חלקי 1.18', value: f.profitNoVat, total: true },
   ]
 
