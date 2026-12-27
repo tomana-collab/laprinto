@@ -58,7 +58,7 @@ export function periodFinance({ orders, receipts, expenses, writeoffs, adSpend =
   const paid = receiptsNoVat - returned + generalNoVat // כמה שילמנו: תעודות פחות החזרות, ועוד הוצאות כלליות
   const vatOnSales = (ordersIncomeVat - ordersIncome) + wholesaleSales * VAT_RATE
   const vatOnExpenses = (receiptsVat - returned * (1 + VAT_RATE) - receiptsNoVat + returned) + generalVat
-  // טבלת הרווח בדשבורד, כולל מע״מ: מכירות − קניות מספקים = גולמי; פחות הוצאות אחרות, מימון וסליקה = רווח; חלקי 1.18 = ללא מע״מ.
+  // טבלת הרווח בדשבורד, כולל מע״מ: מכירות − הוצאות (ספקים ואחרות) = גולמי; פחות מימון וסליקה = רווח; חלקי 1.18 = ללא מע״מ.
   // הסליקה על כל ההזמנות (גם כשחסרה עלות מוצר). העמלה נשמרת ללא מע״מ, ולכן מוסיפים לה מע״מ
   const periodIncomeVat = ordersIncomeVat + (takenPaid + wholesaleSales) * (1 + VAT_RATE)
   const purchasesVat = receiptsVat - returned * (1 + VAT_RATE)
@@ -70,8 +70,8 @@ export function periodFinance({ orders, receipts, expenses, writeoffs, adSpend =
   const financingVat = financingManual + adsGoogle + adsMeta
   const otherVat = sum(general, e => Number(e.amount) || 0) - financingManual
   const clearingVat = sum(calcs, c => c.fee) * (1 + VAT_RATE)
-  const grossVat = periodIncomeVat - purchasesVat
-  const profitVat = grossVat - otherVat - financingVat - clearingVat
+  const grossVat = periodIncomeVat - purchasesVat - otherVat
+  const profitVat = grossVat - financingVat - clearingVat
   return {
     // ממוצע רווח להזמנה (ללא מע״מ): רק הזמנות שיש עלות לכל המוצרים שלהן, בלי סיטונאות ונלקח בעלות
     avgOrderProfit: known.length ? grossProfit / known.length : 0,
