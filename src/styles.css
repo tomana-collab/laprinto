@@ -1084,3 +1084,5 @@ button.sidebar-brand:active{ transform:scale(.97); }
 .profit-table td{ text-align:end; white-space:nowrap; font-size:17px; font-variant-numeric:tabular-nums; }
 .profit-table tr{ cursor:default; }
 .profit-table .profit-total th, .profit-table .profit-total td{ font-weight:700; background:var(--hover-bg); }
+.profit-table .profit-stock th, .profit-table .profit-stock td{ border-top:2px solid var(--line); font-weight:700; }
+.profit-table .profit-stock th small{ font-weight:400; }

@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import { formatDate, formatDateTime, isCountedOrder, FINANCE_START } from '../lib/format'
 import { calcOrder } from '../lib/pricing'
 import { periodFinance } from '../lib/finance'
+import { loadSimpleStock } from '../components/SimpleStock'
 import { groupOrders } from '../lib/orders'
 import { useLiveReload } from '../lib/useLive'
 
@@ -28,6 +29,11 @@ export default function Dashboard() {
   const [customFrom, setCustomFrom] = useState(() => ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
   const [customTo, setCustomTo] = useState(() => ymd(new Date()))
 
+  const [stock, setStock] = useState(null) // המלאי הקיים עכשיו. null = עוד נטען, false = הטעינה נכשלה
+
+  async function loadStock() {
+    try { setStock((await loadSimpleStock()).filter(r => r.stock > 0)) } catch { setStock(s => s || false) }
+  }
   async function load() {
     const [tasks, expenses, receipts, orders, writeoffs] = await Promise.all([
       supabase.from('tasks').select('*, team_members(full_name)'),
@@ -42,6 +48,8 @@ export default function Dashboard() {
     setData({ tasks: tasks.data, expenses: expenses.data, receipts: receipts.data, orders: orders.data, writeoffs: writeoffs.data })
   }
   useEffect(() => { load() }, [])
+  useEffect(() => { loadStock() }, [])
+  useLiveReload(loadStock, ['stock_receipts', 'stock_receipt_items', 'orders', 'products', 'stock_writeoffs'])
   // הטבלה מתעדכנת מיד כשנרשמת הזמנה, תעודה, הוצאה או תנועת מלאי
   useLiveReload(load, ['orders', 'stock_writeoffs', 'stock_receipts', 'stock_receipt_items', 'expenses'])
 
@@ -82,6 +90,11 @@ export default function Dashboard() {
     { label: 'סה״כ רווח לא כולל מע״מ', note: 'הרווח כולל מע״מ חלקי 1.18', value: f.profitNoVat, total: true },
   ]
 
+  // שווי המלאי שעוד לא נמכר, לפי עלות קנייה כולל מע״מ. מצב נוכחי: לא תלוי בתקופה ולא נכנס לחישוב הרווח
+  const stockValue = (stock || []).reduce((a, r) => a + r.costValue, 0)
+  const stockUnits = (stock || []).reduce((a, r) => a + r.stock, 0)
+  const stockNoCost = (stock || []).filter(r => !r.cost).length
+
   const openTasksSorted = [...openTasks].sort((a, b) => (a.due_date || '9999') < (b.due_date || '9999') ? -1 : 1)
 
   return (
@@ -113,6 +126,10 @@ export default function Dashboard() {
                   <td className={r.total ? (r.value >= 0 ? 'pos' : 'neg') : ''}>{ils(r.cost && Math.round(r.value) ? -r.value : r.value)}</td>
                 </tr>
               ))}
+              <tr className="profit-stock">
+                <th scope="row">שווי מלאי קיים שלא נמכר<small>לפי עלות קנייה כולל מע״מ, נכון לעכשיו{stock ? ` · ${stockUnits} יח׳` : ''}{stockNoCost ? ` · ${stockNoCost} מוצרים בלי עלות לא נספרו` : ''}. לא נכנס לחישוב הרווח</small></th>
+                <td>{stock ? ils(stockValue) : stock === false ? 'לא נטען' : '…'}</td>
+              </tr>
             </tbody>
           </table>
         </div>
