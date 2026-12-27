@@ -85,9 +85,11 @@ export default function Dashboard() {
   // adSpend ממוין מהחדש לישן: התאריך הראשון הוא היום האחרון שיש עליו נתונים
   const adsUntil = data.adSpend[0]?.date
   const financingNote = [`גוגל ${ils(f.adsGoogle)} · מטא ${ils(f.adsMeta)}`, f.financingManual ? `נרשם ידנית ${ils(f.financingManual)}` : '', adsUntil ? `נתוני פרסום עד ${formatDate(adsUntil)}` : 'עוד לא התקבלו נתוני פרסום'].filter(Boolean).join(' · ')
+  // כמה מכירות בתקופה: הזמנות (בלי קד״מ), ובנפרד יחידות בסיטונאות ובנלקח בעלות כשיש
+  const salesNote = [`${f.orders} הזמנות (כולל משלוח ששולם)`, f.wholesaleUnits ? `${f.wholesaleUnits} יח׳ בסיטונאות` : '', f.takenUnits ? `${f.takenUnits} יח׳ נלקחו בעלות` : ''].filter(Boolean).join(' · ')
   // טבלת הרווח: הכול כולל מע״מ, והשורה האחרונה היא הרווח חלקי 1.18
   const profitRows = [
-    { label: 'מכירות כולל מע״מ', note: 'הזמנות (כולל משלוח ששולם), סיטונאות ומוצרים שנלקחו בעלות', value: f.periodIncomeVat },
+    { label: 'מכירות כולל מע״מ', note: salesNote, value: f.periodIncomeVat },
     { label: 'סה״כ קניות מספקים כולל מע״מ', note: 'תעודות הספקים בתקופה, אחרי החזרות', value: f.purchasesVat, cost: true },
     { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true, stockAfter: true },
     { label: 'סה״כ קניות שונות שלא בספקים', note: 'הוצאות כלליות, בלי מימון', value: f.otherVat, cost: true },
