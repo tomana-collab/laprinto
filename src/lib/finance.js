@@ -58,7 +58,7 @@ export function periodFinance({ orders, receipts, expenses, writeoffs, adSpend =
   const paid = receiptsNoVat - returned + generalNoVat // כמה שילמנו: תעודות פחות החזרות, ועוד הוצאות כלליות
   const vatOnSales = (ordersIncomeVat - ordersIncome) + wholesaleSales * VAT_RATE
   const vatOnExpenses = (receiptsVat - returned * (1 + VAT_RATE) - receiptsNoVat + returned) + generalVat
-  // טבלת הרווח בדשבורד, כולל מע״מ: מכירות − קניות מספקים = גולמי; פחות הוצאות אחרות, מימון וסליקה = רווח; חלקי 1.18 = ללא מע״מ.
+  // טבלת הרווח בדשבורד, כולל מע״מ: מכירות − קניות מספקים = גולמי (לידיעה); חלקי 1.18 = ללא מע״מ.
   // הסליקה על כל ההזמנות (גם כשחסרה עלות מוצר). העמלה נשמרת ללא מע״מ, ולכן מוסיפים לה מע״מ
   const periodIncomeVat = ordersIncomeVat + (takenPaid + wholesaleSales) * (1 + VAT_RATE)
   const purchasesVat = receiptsVat - returned * (1 + VAT_RATE)
@@ -71,12 +71,14 @@ export function periodFinance({ orders, receipts, expenses, writeoffs, adSpend =
   const otherVat = sum(general, e => Number(e.amount) || 0) - financingManual
   const clearingVat = sum(calcs, c => c.fee) * (1 + VAT_RATE)
   const grossVat = periodIncomeVat - purchasesVat
-  const profitVat = grossVat - otherVat - financingVat - clearingVat
   // רווח מכירות, כולל מע״מ: מה שנמכר מול מה שאותם מוצרים עלו בקנייה. בלי משלוח ועמלות. מוצר בלי עלות לא נספר בשום צד
   const soldCostVat = (cogs + wholesaleCost + takenCost) * (1 + VAT_RATE)
   const soldVat = (saleKnown + wholesaleCost + wholesaleProfit + takenCost + takenProfit) * (1 + VAT_RATE)
+  // הרווח הסופי בדשבורד: לפי רווח המכירות (לא לפי הקניות מספקים), פחות הוצאות אחרות, מימון וסליקה
+  const salesProfitVat = soldVat - soldCostVat
+  const profitVat = salesProfitVat - otherVat - financingVat - clearingVat
   return {
-    soldVat, soldCostVat, salesProfitVat: soldVat - soldCostVat,
+    soldVat, soldCostVat, salesProfitVat,
     purchasesVat, financingVat, financingManual, adsGoogle, adsMeta, otherVat, clearingVat, grossVat, profitVat, profitNoVat: profitVat / (1 + VAT_RATE),
     orders: groups.length, units: sum(groups, g => Number(g.quantity) || 0), unknownCount: calcs.length - known.length, estimatedShip: calcs.filter(c => c.shipEstimated).length, discount: sum(calcs, c => c.discount), ordersIncome, ordersIncomeVat, saleKnown, shipPaidKnown, cogs, shipKnown, fees, grossProfit,
     wholesaleUnits, wholesaleSales, wholesaleCost, wholesaleProfit, takenUnits, takenPaid, takenCost, takenProfit,
