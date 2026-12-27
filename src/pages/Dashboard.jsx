@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { formatDate, formatDateTime, isCountedOrder, FINANCE_START } from '../lib/format'
 import { calcOrder } from '../lib/pricing'
@@ -82,7 +82,7 @@ export default function Dashboard() {
   const profitRows = [
     { label: 'מכירות כולל מע״מ', note: 'הזמנות (כולל משלוח ששולם), סיטונאות ומוצרים שנלקחו בעלות', value: f.periodIncomeVat },
     { label: 'סה״כ קניות מספקים כולל מע״מ', note: 'תעודות הספקים בתקופה, אחרי החזרות', value: f.purchasesVat, cost: true },
-    { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true },
+    { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס קניות', value: f.grossVat, total: true, stockAfter: true },
     { label: 'סה״כ קניות שונות שלא בספקים', note: 'הוצאות כלליות, בלי מימון', value: f.otherVat, cost: true },
     { label: 'סה״כ הוצאות מימון', note: 'הוצאות בקטגוריה "מימון"', value: f.financingVat, cost: true },
     { label: 'סה״כ הוצאות סליקה', note: '0.75% ועוד מע״מ, מחושב מההזמנות', value: f.clearingVat, cost: true },
@@ -121,15 +121,19 @@ export default function Dashboard() {
           <table className="data-table profit-table">
             <tbody>
               {profitRows.map(r => (
-                <tr key={r.label} className={r.total ? 'profit-total' : ''}>
-                  <th scope="row">{r.label}{r.note && <small>{r.note}</small>}</th>
-                  <td className={r.total ? (r.value >= 0 ? 'pos' : 'neg') : ''}>{ils(r.cost && Math.round(r.value) ? -r.value : r.value)}</td>
-                </tr>
+                <Fragment key={r.label}>
+                  <tr className={r.total ? 'profit-total' : ''}>
+                    <th scope="row">{r.label}{r.note && <small>{r.note}</small>}</th>
+                    <td className={r.total ? (r.value >= 0 ? 'pos' : 'neg') : ''}>{ils(r.cost && Math.round(r.value) ? -r.value : r.value)}</td>
+                  </tr>
+                  {r.stockAfter && (
+                    <tr className="profit-stock">
+                      <th scope="row">שווי מלאי קיים שלא נמכר<small>לפי עלות קנייה כולל מע״מ, נכון לעכשיו{stock ? ` · ${stockUnits} יח׳` : ''}{stockNoCost ? ` · ${stockNoCost} מוצרים בלי עלות לא נספרו` : ''}. לא נכנס לחישוב הרווח</small></th>
+                      <td>{stock ? ils(stockValue) : stock === false ? 'לא נטען' : '…'}</td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
-              <tr className="profit-stock">
-                <th scope="row">שווי מלאי קיים שלא נמכר<small>לפי עלות קנייה כולל מע״מ, נכון לעכשיו{stock ? ` · ${stockUnits} יח׳` : ''}{stockNoCost ? ` · ${stockNoCost} מוצרים בלי עלות לא נספרו` : ''}. לא נכנס לחישוב הרווח</small></th>
-                <td>{stock ? ils(stockValue) : stock === false ? 'לא נטען' : '…'}</td>
-              </tr>
             </tbody>
           </table>
         </div>
