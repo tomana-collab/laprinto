@@ -2,9 +2,9 @@ import { isCountedOrder, FINANCE_START } from './format'
 import { calcOrder, receiptsTotalNoVat, receiptsTotalWithVat, expenseNoVat, expenseVat, expensesInRange, giveawayLineIds, WHOLESALE, calcWholesale, wholesaleDay, returnsInRange, returnNet, unitCostAtSale, noVat, VAT_RATE } from './pricing'
 import { groupOrders } from './orders'
 
-// סיכום כספי לתקופה [from, to) לפי אותם כללים של הדשבורד (src/pages/Dashboard.jsx): הכול ללא מע״מ אלא אם כתוב אחרת.
+// סיכום כספי לתקופה [from, to), משותף לדשבורד ולסיכומים החודשיים: הכול ללא מע״מ אלא אם כתוב אחרת.
 // data = { orders, receipts, expenses, writeoffs } כפי שהדשבורד טוען אותם. to ריק = בלי גבול עליון.
-// כל שינוי בחישוב כאן צריך להיות זהה בדשבורד, ולהפך (הסיכומים החודשיים נבדקים מולו)
+export const FINANCING = 'מימון' // קטגוריית הוצאה (expenses.category) שמוצגת בשורה נפרדת בדשבורד
 const day = v => String(v || '').slice(0, 10)
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0)
 const r2 = n => Math.round(n * 100) / 100
@@ -57,10 +57,20 @@ export function periodFinance({ orders, receipts, expenses, writeoffs }, rawFrom
   const paid = receiptsNoVat - returned + generalNoVat // כמה שילמנו: תעודות פחות החזרות, ועוד הוצאות כלליות
   const vatOnSales = (ordersIncomeVat - ordersIncome) + wholesaleSales * VAT_RATE
   const vatOnExpenses = (receiptsVat - returned * (1 + VAT_RATE) - receiptsNoVat + returned) + generalVat
+  // טבלת הרווח בדשבורד, כולל מע״מ: מכירות − קניות מספקים = גולמי; פחות הוצאות אחרות, מימון וסליקה = רווח; חלקי 1.18 = ללא מע״מ.
+  // הסליקה על כל ההזמנות (גם כשחסרה עלות מוצר). העמלה נשמרת ללא מע״מ, ולכן מוסיפים לה מע״מ
+  const periodIncomeVat = ordersIncomeVat + (takenPaid + wholesaleSales) * (1 + VAT_RATE)
+  const purchasesVat = receiptsVat - returned * (1 + VAT_RATE)
+  const financingVat = sum(general.filter(e => e.category === FINANCING), e => Number(e.amount) || 0)
+  const otherVat = sum(general, e => Number(e.amount) || 0) - financingVat
+  const clearingVat = sum(calcs, c => c.fee) * (1 + VAT_RATE)
+  const grossVat = periodIncomeVat - purchasesVat
+  const profitVat = grossVat - otherVat - financingVat - clearingVat
   return {
+    purchasesVat, financingVat, otherVat, clearingVat, grossVat, profitVat, profitNoVat: profitVat / (1 + VAT_RATE),
     orders: groups.length, units: sum(groups, g => Number(g.quantity) || 0), unknownCount: calcs.length - known.length, estimatedShip: calcs.filter(c => c.shipEstimated).length, discount: sum(calcs, c => c.discount), ordersIncome, ordersIncomeVat, saleKnown, shipPaidKnown, cogs, shipKnown, fees, grossProfit,
     wholesaleUnits, wholesaleSales, wholesaleCost, wholesaleProfit, takenUnits, takenPaid, takenCost, takenProfit,
-    writeoffUnits, writeoffCost, giveUnits, giveCost, returned, periodIncome, periodIncomeVat: ordersIncomeVat + (takenPaid + wholesaleSales) * (1 + VAT_RATE),
+    writeoffUnits, writeoffCost, giveUnits, giveCost, returned, periodIncome, periodIncomeVat,
     receiptsNoVat, generalNoVat, paid, balance: periodIncome - paid, vatOnSales, vatOnExpenses, vatToPay: vatOnSales - vatOnExpenses,
     finalProfit: grossProfit - writeoffCost - giveCost - generalNoVat + takenProfit + wholesaleProfit,
     couponOrders: couponOrders.length, couponDiscount, couponDiscountNoVat: noVat(couponDiscount), couponShare: couponBefore > 0 ? couponDiscount / couponBefore : 0,

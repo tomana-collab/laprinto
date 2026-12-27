@@ -172,7 +172,7 @@ create table if not exists orders (
 create table if not exists expenses (
   id uuid primary key default gen_random_uuid(),
   title text not null,
-  category text default 'תפעול',          -- תפעול / שיווק / משלוחים / ציוד / אחר
+  category text default 'תפעול',          -- תפעול / שיווק / משלוחים / ציוד / מימון / אחר
   amount numeric default 0,
   supplier_id uuid references suppliers(id) on delete set null,
   paid_by uuid references team_members(id) on delete set null,

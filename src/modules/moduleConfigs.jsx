@@ -552,7 +552,7 @@ export const MODULES = {
     selectQuery: '*, suppliers(name), team_members(full_name)',
     fields: [
       { key: 'title', label: 'מה זה', type: 'text', required: true },
-      { key: 'category', label: 'קטגוריה', type: 'select', options: ['תפעול', 'שיווק', 'משלוחים', 'ציוד', 'אחר'], default: 'תפעול' },
+      { key: 'category', label: 'קטגוריה', type: 'select', options: ['תפעול', 'שיווק', 'משלוחים', 'ציוד', 'מימון', 'אחר'], default: 'תפעול' },
       { key: 'amount', label: 'סכום (₪, כפי ששולם — כולל מע״מ)', type: 'number', required: true },
       { key: 'includes_vat', label: 'יש חשבונית מס עם מע״מ (המע״מ מקוזז מהמע״מ לתשלום)', type: 'checkbox', default: true },
       { key: 'supplier_id', label: 'ספק', type: 'relation', relation: { table: 'suppliers', labelField: 'name' } },
