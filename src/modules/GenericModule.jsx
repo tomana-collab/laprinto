@@ -516,6 +516,7 @@ function OrdersSummary({ rows: allRows }) {
       <div className="summary-row">
         <div className="summary-card"><span>סה"כ הזמנות בתקופה</span><b>{f ? f.orders : '...'}</b></div>
         <div className="summary-card"><span>סה"כ יחידות</span><b>{f ? f.units : '...'}</b></div>
+        <div className="summary-card"><span>ממוצע לעסקה, כולל משלוח{f?.orders ? ` · כולל מע״מ ${money(f.ordersIncomeVat / f.orders)}` : ''}</span><b>{f ? money(f.orders ? f.ordersIncome / f.orders : 0) : '...'} <small>ללא מע״מ</small></b></div>
         <div className="summary-card"><span>סה"כ הכנסות ללא מע״מ (אחרי קופונים, כולל משלוח ששולם{f?.wholesaleSales ? ` + סיטונאות ${money(f.wholesaleSales)}` : ''}{f?.takenPaid ? ` + נלקח בעלות ${money(f.takenPaid)}` : ''})</span><b className="pos">{f ? money(f.periodIncome) : '...'}</b></div>
         <div className="summary-card"><span>הוצאות ללא מע״מ (קליטת תעודות{f?.returned ? ' פחות החזרות לספקים' : ''} + הוצאות כלליות)</span><b className="neg">{f ? money(f.paid) : '...'}</b></div>
         <div className="summary-card"><span>הכנסות פחות הוצאות</span><b className={!f || f.balance >= 0 ? 'pos' : 'neg'}>{f ? <>{money(f.balance)} <small>ללא מע״מ</small></> : '...'}</b></div>

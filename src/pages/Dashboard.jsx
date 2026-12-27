@@ -89,7 +89,7 @@ export default function Dashboard() {
   const salesNote = [`${f.orders} הזמנות (כולל משלוח ששולם)`, f.wholesaleUnits ? `${f.wholesaleUnits} יח׳ בסיטונאות` : '', f.takenUnits ? `${f.takenUnits} יח׳ נלקחו בעלות` : ''].filter(Boolean).join(' · ')
   // טבלת הרווח: הכול כולל מע״מ, והשורה האחרונה היא הרווח חלקי 1.18
   const profitRows = [
-    { label: 'מכירות כולל מע״מ', note: salesNote, value: f.periodIncomeVat },
+    { id: 'sales', label: `מכירות כולל מע״מ · ממוצע ${ils(f.orders ? f.ordersIncomeVat / f.orders : 0)} לעסקה`, note: salesNote, value: f.periodIncomeVat },
     { label: 'סה״כ הוצאות כולל מע״מ', note: `קניות מספקים ${ils(f.purchasesVat)} (תעודות בתקופה, אחרי החזרות) · הוצאות אחרות ${ils(f.otherVat)}`, value: f.purchasesVat + f.otherVat, cost: true },
     { label: 'סה״כ רווח גולמי', note: 'מכירות מינוס הוצאות', value: f.grossVat, total: true },
     // אותו מספר כמו "רווח ממכירות" בעמוד ההזמנות (OrdersSummary), ללא מע״מ. לידיעה בלבד: לא נכנס לרווח הסופי
